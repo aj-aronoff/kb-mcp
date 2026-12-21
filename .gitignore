@@ -1,0 +1,24 @@
+# ── Load-bearing for the licence rules. See docs/LICENCE-ANALYSIS.md ──
+# The private corpus is third-party copyright. It is indexed locally and
+# NEVER committed, published or re-hosted. Nor is anything derived from it.
+corpus/private/
+data/
+*.sqlite
+*.sqlite-journal
+*.sqlite-wal
+*.sqlite-shm
+*.extracted.txt
+
+# ── Python ──
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+build/
+dist/
+
+# ── Editors / OS ──
+.DS_Store
+*.swp
