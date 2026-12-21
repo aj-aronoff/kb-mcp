@@ -1,0 +1,123 @@
+# kb-mcp — a searchable knowledge base as an MCP server
+
+A read-only [Model Context Protocol](https://modelcontextprotocol.io) server in
+Python that exposes a chunked document corpus to any MCP client, where **every
+result carries a citation assembled in code rather than written by a model**.
+
+```
+corpus (PDF / md / txt)
+      │  ingest.py   ── extract → normalise → paragraph-aware chunker
+      ▼
+  data/kb.sqlite    ── chunks table + FTS5 index
+      ▲
+      │  server.py   ── MCP stdio server, read-only
+      ▼
+  MCP client (Claude Code, Cursor, anything that speaks MCP)
+```
+
+Ingestion and serving are deliberately separate halves: ingestion is a batch
+script that writes, the server only reads.
+
+## Why the citation is the point
+
+Attribution and licence text are stored in the `sources` table at ingest time and
+returned verbatim with every hit. The server never composes prose. A model using
+this server copies a citation string; it does not author one, and therefore
+cannot invent one.
+
+Grounding is enforced in the **tool layer**, not only in the prompt. When nothing
+matches, `search_corpus` returns `grounded: false` together with an explicit
+instruction not to answer from general knowledge — so a client that ignores the
+prompt still cannot mistake "no evidence" for "answer freely". A rule in a prompt
+is a request; a rule in code is a rule.
+
+## What it exposes
+
+| Surface | Name | Purpose |
+|---|---|---|
+| tool | `search_corpus(query, k, corpus, source_id)` | Ranked chunks with source, page, score, rank and attribution |
+| tool | `get_chunk(chunk_id, neighbours)` | One chunk plus its neighbours, for context expansion |
+| tool | `list_sources(corpus)` | Indexed documents, counts, extraction backend, licence terms — no text |
+| resource | `kb://licence` | The licence position the index operates under |
+| prompt | `grounded_answer(question)` | Requires retrieval first and refusal without evidence |
+
+## Run it
+
+```bash
+python -m venv .venv
+.venv/bin/pip install -e '.[dev]'
+
+# Build an index from the shipped corpus (this project's own docs)
+.venv/bin/python -m kb_mcp.ingest --corpus public-demo
+
+# Serve it over stdio
+.venv/bin/python -m kb_mcp.server
+```
+
+Register with Claude Code at project scope:
+
+```bash
+claude mcp add kb-mcp -s project -- \
+  /mnt/c/users/ajaro/claude/resume/MCP-server/.venv/bin/python -m kb_mcp.server
+```
+
+The index location can be overridden with `KB_MCP_DB`, which is how the tests
+point the server at a temporary index.
+
+## The two corpora
+
+**`public-demo`** points at this repository's `docs/` directory — the project's
+own documentation, written by its author and committed. A fresh clone can build
+an index and query it immediately, with no third-party material involved. The
+server answers questions about its own design.
+
+**`private`** is third-party reference material that is licensed for local
+indexing but **not** for redistribution. The directory is gitignored and will be
+absent from any clone. `.gitignore` was committed *before* any corpus file was
+copied in, so no commit in this repository's history ever had a corpus file
+stageable. Read [`docs/LICENCE-ANALYSIS.md`](docs/LICENCE-ANALYSIS.md) — the
+permission is quoted, its three limits are named, and one document's terms are
+recorded as unestablished rather than assumed.
+
+Ingestion prints counts and filenames only, never passages.
+
+## Design notes
+
+[`docs/CHUNKING.md`](docs/CHUNKING.md) covers the chunking strategy, the offset
+invariant the whole system rests on, the size guarantee, the two bugs the tests
+caught, and why retrieval uses `OR` rather than `AND`.
+
+The invariant worth stating here: a chunk is a half-open span into the normalised
+document text, so
+
+```python
+chunk.text == normalise(document)[chunk.char_start:chunk.char_end]
+```
+
+always holds. Provenance is checkable by re-derivation, not asserted. Chunk ids
+are content hashes, so re-ingesting is idempotent.
+
+PDF extraction prefers poppler's `pdftotext -layout` and falls back to `pypdf`
+when poppler is not on `PATH`. **Which backend ran is recorded per document and
+reported by `list_sources`**, because extraction quality is part of provenance.
+
+## Tests
+
+```bash
+.venv/bin/python -m pytest -q
+```
+
+`tests/test_server.py` does not import the server's functions and call them
+directly — it launches `python -m kb_mcp.server` as a subprocess, completes the
+MCP handshake, and exercises the tools, resource and prompt the way a real client
+does, including the case where the corpus cannot answer.
+
+## Status and honest scope
+
+Built December 2026. Lexical retrieval (SQLite FTS5 with bm25) is complete and
+tested. A semantic layer sits behind the same `store.py` interface and is not yet
+implemented; hybrid ranking with reciprocal-rank fusion is the intended next
+step.
+
+This is the author's own work rather than a course exercise. It is a working MCP
+server with a tested retrieval layer — not a claim to expertise in the protocol.
