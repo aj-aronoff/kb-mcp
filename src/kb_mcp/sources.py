@@ -60,6 +60,8 @@ class CorpusSpec:
         )
 
 
+_OWN_WORK = "Author's own work, distributed with this repository."
+
 _TRIAD_PERMISSION = (
     'Carries an explicit permission in its own credits block: "This publication '
     "may be distributed as is or, at no cost, may be individualized as an "
@@ -89,6 +91,29 @@ CORPORA: dict[str, CorpusSpec] = {
         distributable=True,
         default_attribution="Avram (A.J.) Aronoff, project documentation.",
         default_licence_note="Author's own work, distributed with this repository.",
+        sources=(
+            SourceSpec(
+                filename="CHUNKING.md",
+                title="Chunking strategy",
+                attribution="Avram (A.J.) Aronoff, kb-mcp, 'Chunking strategy'.",
+                licence_note=_OWN_WORK,
+            ),
+            SourceSpec(
+                filename="LICENCE-ANALYSIS.md",
+                title="Corpus licence analysis",
+                attribution="Avram (A.J.) Aronoff, kb-mcp, 'Corpus licence analysis'.",
+                licence_note=_OWN_WORK,
+            ),
+            SourceSpec(
+                filename="MCP-REGISTRATION.md",
+                title="Registering the server with an MCP client",
+                attribution=(
+                    "Avram (A.J.) Aronoff, kb-mcp, 'Registering the server with "
+                    "an MCP client'."
+                ),
+                licence_note=_OWN_WORK,
+            ),
+        ),
     ),
     "private": CorpusSpec(
         name="private",
