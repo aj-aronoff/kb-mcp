@@ -27,6 +27,7 @@ from mcp.server.mcpserver import MCPServer
 from .ingest import DEFAULT_DB
 from .sources import describe
 from .store import Store
+from .timing import timed
 
 __all__ = ["server", "main", "database_path"]
 
@@ -69,6 +70,8 @@ def _open() -> Store:
         "before answering any question about the corpus."
     ),
 )
+
+@timed("search_corpus")
 def search_corpus(
     query: str,
     k: int = 5,
@@ -123,6 +126,7 @@ def search_corpus(
         "from the same document, for when a search hit is cut off mid-thought."
     ),
 )
+@timed("get_chunk")
 def get_chunk(chunk_id: str, neighbours: int = 1) -> dict[str, Any]:
     """Fetch a chunk and its neighbours.
 
@@ -161,6 +165,7 @@ def get_chunk(chunk_id: str, neighbours: int = 1) -> dict[str, Any]:
         "document text."
     ),
 )
+@timed("list_sources")
 def list_sources(corpus: str | None = None) -> dict[str, Any]:
     """Describe the indexed corpus without returning any of its content.
 
