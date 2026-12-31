@@ -39,8 +39,22 @@ an endpoint that answers with an endless stream would fill the disk long before
 the hash was ever computed. So the response is read in chunks against a running
 total and abandoned the moment it runs past the pinned size, a declared
 ``Content-Length`` that disagrees with the pin is refused before a byte is read,
-and the whole transfer sits under a wall-clock deadline. The partial file is
-removed on every exit path that does not end in a verified document.
+and the whole transfer sits under a wall-clock deadline.
+
+The deadline is enforced with ``read1`` rather than ``read``. ``read`` loops over
+several ``recv`` calls to fill its buffer, so a server trickling bytes would keep
+it blocked indefinitely while every individual socket operation stayed inside its
+own timeout --- a deadline checked only between reads would never be reached.
+``read1`` returns after one ``recv``, so the check runs on every drip.
+
+The partial file is removed on every exit path that does not end in a verified
+document.
+
+**Scope.** This fetches URLs pinned in this module's own source, run by the
+operator of a clone. It is not a service that takes a URL from anyone, so the
+threat modelled here is a publisher's endpoint misbehaving, not an attacker
+choosing the target. That is why the bound is a deadline and a byte cap rather
+than a killable subprocess.
 """
 
 from __future__ import annotations
@@ -57,10 +71,25 @@ from pathlib import Path
 __all__ = ["FetchSpec", "FETCHABLE", "fetch_source", "fetch_corpus", "FetchError"]
 
 _USER_AGENT = "kb-mcp/0.1 (+https://github.com/aj-aronoff/kb-mcp)"
-_TIMEOUT = 120          # per socket operation
+_TIMEOUT = 30           # per socket operation; also bounds deadline overshoot
 _DEADLINE = 600         # wall clock for one download, seconds
 _CHUNK = 1 << 16
 _SLACK = 4096           # bytes read past the pin before giving up
+
+
+def _tighten_socket_timeout(response: object, remaining: float) -> None:
+    """Best-effort: never block longer than the deadline has left.
+
+    ``read1`` returns after one ``recv``, so the deadline is re-checked between
+    reads; this keeps that single read from overshooting it. Reaching the socket
+    means touching private attributes, so every failure here is ignored --- the
+    guarantee is the bounded overshoot of ``_TIMEOUT``, and this only narrows it.
+    """
+    try:
+        sock = response.fp.raw._sock  # type: ignore[attr-defined]
+        sock.settimeout(max(1.0, min(float(_TIMEOUT), remaining)))
+    except Exception:
+        pass
 
 
 class FetchError(RuntimeError):
@@ -189,13 +218,19 @@ def fetch_source(spec: FetchSpec, dest_dir: Path, *, force: bool = False) -> Pat
                     limit = spec.size + _SLACK
                     total = 0
                     while True:
-                        if time.monotonic() - started > _DEADLINE:
+                        remaining = _DEADLINE - (time.monotonic() - started)
+                        if remaining <= 0:
                             raise FetchError(
                                 f"{spec.filename}: exceeded the {_DEADLINE}s "
                                 f"download deadline after {total:,} bytes. "
                                 "Abandoned."
                             )
-                        block = response.read(_CHUNK)
+                        _tighten_socket_timeout(response, remaining)
+                        # read1, not read: read() loops over several recv calls
+                        # internally, so a server trickling bytes would keep it
+                        # blocked and the deadline above would never be reached.
+                        # read1 returns after one recv, so the check runs often.
+                        block = response.read1(_CHUNK)
                         if not block:
                             break
                         total += len(block)

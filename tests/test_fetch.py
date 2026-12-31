@@ -10,6 +10,7 @@ party's uptime is a test suite that fails for the wrong reasons.
 from __future__ import annotations
 
 import hashlib
+import time
 from pathlib import Path
 
 import pytest
@@ -128,6 +129,12 @@ class _FakeResponse:
         self._pos += len(block)
         return block
 
+    # fetch_source must use read1, not read: read() loops over several recv
+    # calls internally, so a slow server keeps it blocked and a deadline checked
+    # between reads never fires. Raising here proves read is not on the path.
+    def read1(self, n: int = -1) -> bytes:
+        return self.read(n)
+
     def __enter__(self): return self
     def __exit__(self, *exc): return False
 
@@ -188,3 +195,71 @@ def test_a_matching_download_is_kept_and_verified(monkeypatch, tmp_path):
     out = fetch_source(spec, tmp_path)
     assert out.read_bytes() == body
     assert [p.name for p in tmp_path.iterdir()] == [spec.filename]
+
+
+class _SlowDripResponse:
+    """Trickles a byte at a time, never finishing, as a stalling server would.
+
+    Sleeps between drips so wall-clock time actually advances. Without that the
+    byte cap fires first and the deadline is never reached --- both bounds work,
+    but this test is about the deadline, so the cap is kept out of the way by
+    pinning a size the drip could never approach.
+    """
+
+    def __init__(self, headers: dict[str, str], *, delay: float = 0.02):
+        self.headers = headers
+        self.reads = 0
+        self._delay = delay
+
+    def read(self, n: int = -1) -> bytes:  # pragma: no cover - must not be used
+        raise AssertionError(
+            "fetch_source called read(); it must call read1() so the wall-clock "
+            "deadline is re-checked after every recv"
+        )
+
+    def read1(self, n: int = -1) -> bytes:
+        self.reads += 1
+        time.sleep(self._delay)
+        return b"\0"
+
+    def __enter__(self): return self
+    def __exit__(self, *exc): return False
+
+
+def test_slow_drip_hits_the_deadline_and_keeps_nothing(monkeypatch, tmp_path):
+    """A server that never stops trickling must be abandoned on the deadline."""
+    # A size the drip cannot approach, so the deadline is what fires, not the cap.
+    spec = FetchSpec(filename="slow.pdf", url="https://example.invalid/slow.pdf",
+                     sha256="0" * 64, size=10_000_000)
+    response = _SlowDripResponse({"Content-Type": "application/pdf"})
+    _patch(monkeypatch, response)
+    monkeypatch.setattr("kb_mcp.fetch._DEADLINE", 0.25)
+
+    with pytest.raises(FetchError, match="download deadline"):
+        fetch_source(spec, tmp_path)
+
+    assert response.reads > 1, "should have read repeatedly before giving up"
+    assert list(tmp_path.iterdir()) == [], "a partial download survived"
+
+
+def test_fetch_uses_read1_so_the_deadline_can_fire(monkeypatch, tmp_path):
+    """Explicit guard: read() on the hot path reinstates the stall."""
+    body = b"%PDF-1.7 pinned"
+    spec = _spec(body)
+    calls: list[str] = []
+
+    class _Watched(_FakeResponse):
+        def read(self, n: int = -1) -> bytes:
+            calls.append("read")
+            return super().read(n)
+
+        def read1(self, n: int = -1) -> bytes:
+            calls.append("read1")
+            return _FakeResponse.read(self, n)
+
+    _patch(monkeypatch, _Watched(
+        body, {"Content-Type": "application/pdf",
+               "Content-Length": str(len(body))}))
+    fetch_source(spec, tmp_path)
+    assert "read1" in calls
+    assert "read" not in calls, "the download loop must not call read()"
