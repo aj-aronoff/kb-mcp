@@ -32,14 +32,23 @@ Integrity
 Every entry pins a SHA-256 and a byte count. A mismatch **aborts and keeps
 nothing**: a publisher who revises or withdraws a document should break the
 build loudly rather than have this project silently index something else.
+
+The pin also **bounds the download**, rather than only judging it afterwards. A
+digest checked after the fact is no protection against the body that produced it:
+an endpoint that answers with an endless stream would fill the disk long before
+the hash was ever computed. So the response is read in chunks against a running
+total and abandoned the moment it runs past the pinned size, a declared
+``Content-Length`` that disagrees with the pin is refused before a byte is read,
+and the whole transfer sits under a wall-clock deadline. The partial file is
+removed on every exit path that does not end in a verified document.
 """
 
 from __future__ import annotations
 
 import hashlib
-import shutil
 import sys
 import tempfile
+import time
 import urllib.error
 import urllib.request
 from dataclasses import dataclass
@@ -48,8 +57,10 @@ from pathlib import Path
 __all__ = ["FetchSpec", "FETCHABLE", "fetch_source", "fetch_corpus", "FetchError"]
 
 _USER_AGENT = "kb-mcp/0.1 (+https://github.com/aj-aronoff/kb-mcp)"
-_TIMEOUT = 120
+_TIMEOUT = 120          # per socket operation
+_DEADLINE = 600         # wall clock for one download, seconds
 _CHUNK = 1 << 16
+_SLACK = 4096           # bytes read past the pin before giving up
 
 
 class FetchError(RuntimeError):
@@ -121,8 +132,9 @@ def fetch_source(spec: FetchSpec, dest_dir: Path, *, force: bool = False) -> Pat
     """Download one pinned document into ``dest_dir`` and verify it.
 
     Returns the destination path. A file already present and verifying is left
-    alone unless ``force``. Nothing partial is ever left behind: the download
-    goes to a temporary file and is moved into place only after it verifies.
+    alone unless ``force``. Nothing partial ever survives: the download goes to a
+    temporary file, is bounded by the pinned size while it streams, and is moved
+    into place only once it verifies. Every other exit path removes it.
     """
     dest_dir.mkdir(parents=True, exist_ok=True)
     dest = dest_dir / spec.filename
@@ -138,39 +150,82 @@ def fetch_source(spec: FetchSpec, dest_dir: Path, *, force: bool = False) -> Pat
             return dest
 
     request = urllib.request.Request(spec.url, headers={"User-Agent": _USER_AGENT})
+    started = time.monotonic()
     tmp: Path | None = None
-    try:
-        with urllib.request.urlopen(request, timeout=_TIMEOUT) as response:
-            content_type = (response.headers.get("Content-Type") or "").lower()
-            if "html" in content_type:
-                raise FetchError(
-                    f"{spec.filename}: the server returned HTML, not the document "
-                    f"(Content-Type: {content_type}). This usually means a login "
-                    "page, a consent form, or a bot challenge stands in front of "
-                    "the file. kb-mcp does not attempt to get past one."
-                )
-            with tempfile.NamedTemporaryFile(
-                dir=dest_dir, suffix=".part", delete=False
-            ) as handle:
-                tmp = Path(handle.name)
-                shutil.copyfileobj(response, handle, _CHUNK)
-    except urllib.error.HTTPError as exc:
-        if tmp and tmp.exists():
-            tmp.unlink()
-        raise FetchError(f"{spec.filename}: HTTP {exc.code} from {spec.url}") from exc
-    except urllib.error.URLError as exc:
-        if tmp and tmp.exists():
-            tmp.unlink()
-        raise FetchError(f"{spec.filename}: could not reach {spec.url} ({exc.reason})") from exc
+    moved = False
 
-    assert tmp is not None
     try:
+        try:
+            with urllib.request.urlopen(request, timeout=_TIMEOUT) as response:
+                content_type = (response.headers.get("Content-Type") or "").lower()
+                if "html" in content_type:
+                    raise FetchError(
+                        f"{spec.filename}: the server returned HTML, not the "
+                        f"document (Content-Type: {content_type}). This usually "
+                        "means a login page, a consent form, or a bot challenge "
+                        "stands in front of the file. kb-mcp does not attempt to "
+                        "get past one."
+                    )
+
+                declared = response.headers.get("Content-Length")
+                if declared is not None:
+                    try:
+                        declared_size: int | None = int(declared)
+                    except ValueError:
+                        declared_size = None
+                    if declared_size is not None and declared_size != spec.size:
+                        raise FetchError(
+                            f"{spec.filename}: server declares "
+                            f"{declared_size:,} bytes but {spec.size:,} is pinned. "
+                            "Refusing before a byte is read. The publisher's file "
+                            "has changed; update the pin deliberately after "
+                            "re-reading docs/LICENCE-ANALYSIS.md."
+                        )
+
+                with tempfile.NamedTemporaryFile(
+                    dir=dest_dir, suffix=".part", delete=False
+                ) as handle:
+                    tmp = Path(handle.name)
+                    limit = spec.size + _SLACK
+                    total = 0
+                    while True:
+                        if time.monotonic() - started > _DEADLINE:
+                            raise FetchError(
+                                f"{spec.filename}: exceeded the {_DEADLINE}s "
+                                f"download deadline after {total:,} bytes. "
+                                "Abandoned."
+                            )
+                        block = response.read(_CHUNK)
+                        if not block:
+                            break
+                        total += len(block)
+                        if total > limit:
+                            raise FetchError(
+                                f"{spec.filename}: response ran past the pinned "
+                                f"size ({spec.size:,} bytes) and was abandoned at "
+                                f"{total:,}. Nothing was kept. A pinned digest "
+                                "cannot protect a download it only judges "
+                                "afterwards, so the size bounds the transfer "
+                                "itself."
+                            )
+                        handle.write(block)
+        except urllib.error.HTTPError as exc:
+            raise FetchError(
+                f"{spec.filename}: HTTP {exc.code} from {spec.url}"
+            ) from exc
+        except urllib.error.URLError as exc:
+            raise FetchError(
+                f"{spec.filename}: could not reach {spec.url} ({exc.reason})"
+            ) from exc
+
+        assert tmp is not None
         spec.verify(tmp)
-    except FetchError:
-        tmp.unlink()
-        raise
+        tmp.replace(dest)
+        moved = True
+    finally:
+        if tmp is not None and not moved and tmp.exists():
+            tmp.unlink()
 
-    tmp.replace(dest)
     print(f"  {spec.filename:<46} {spec.size:>9,} bytes  digest verified")
     return dest
 

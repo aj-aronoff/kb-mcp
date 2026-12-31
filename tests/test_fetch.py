@@ -14,7 +14,13 @@ from pathlib import Path
 
 import pytest
 
-from kb_mcp.fetch import FETCHABLE, FetchError, FetchSpec, fetch_corpus
+from kb_mcp.fetch import (
+    FETCHABLE,
+    FetchError,
+    FetchSpec,
+    fetch_corpus,
+    fetch_source,
+)
 from kb_mcp.sources import CORPORA
 
 
@@ -101,3 +107,84 @@ def test_fetched_corpus_directory_is_gitignored() -> None:
             f"{directory}/ must be gitignored so fetched documents are never "
             "committed"
         )
+
+
+# --- the pin must bound the download, not merely judge it afterwards --------
+
+
+class _FakeResponse:
+    """Minimal stand-in for urlopen's context manager."""
+
+    def __init__(self, body: bytes, headers: dict[str, str], *, endless: bool = False):
+        self._body = body
+        self._pos = 0
+        self._endless = endless
+        self.headers = headers
+
+    def read(self, n: int = -1) -> bytes:
+        if self._endless:
+            return b"\0" * (n if n and n > 0 else 1024)
+        block = self._body[self._pos : self._pos + n]
+        self._pos += len(block)
+        return block
+
+    def __enter__(self): return self
+    def __exit__(self, *exc): return False
+
+
+def _patch(monkeypatch, response):
+    monkeypatch.setattr(
+        "kb_mcp.fetch.urllib.request.urlopen", lambda *a, **k: response
+    )
+
+
+def test_endless_response_is_abandoned_and_nothing_is_kept(monkeypatch, tmp_path):
+    """An unbounded body must not be written to disk while awaiting a digest."""
+    spec = _spec(b"%PDF-1.7 pinned")
+    _patch(monkeypatch, _FakeResponse(b"", {"Content-Type": "application/pdf"},
+                                      endless=True))
+    with pytest.raises(FetchError, match="ran past the pinned size"):
+        fetch_source(spec, tmp_path)
+    assert list(tmp_path.iterdir()) == [], "a partial download survived"
+
+
+def test_content_length_disagreeing_with_the_pin_is_refused_early(monkeypatch, tmp_path):
+    spec = _spec(b"%PDF-1.7 pinned")
+    _patch(monkeypatch, _FakeResponse(
+        b"x" * 99, {"Content-Type": "application/pdf", "Content-Length": "99"}))
+    with pytest.raises(FetchError, match="Refusing before a byte is read"):
+        fetch_source(spec, tmp_path)
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_digest_mismatch_leaves_nothing_behind(monkeypatch, tmp_path):
+    body = b"%PDF-1.7 pinned"
+    spec = _spec(body)
+    wrong = b"%PDF-1.7 PINNED"           # same length, different bytes
+    _patch(monkeypatch, _FakeResponse(
+        wrong, {"Content-Type": "application/pdf",
+                "Content-Length": str(len(wrong))}))
+    with pytest.raises(FetchError, match="SHA-256 mismatch"):
+        fetch_source(spec, tmp_path)
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_html_gate_is_reported_and_nothing_is_written(monkeypatch, tmp_path):
+    spec = _spec(b"%PDF-1.7 pinned")
+    _patch(monkeypatch, _FakeResponse(b"<html>challenge</html>",
+                                      {"Content-Type": "text/html; charset=UTF-8"}))
+    with pytest.raises(FetchError, match="does not attempt to get past one"):
+        fetch_source(spec, tmp_path)
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_a_matching_download_is_kept_and_verified(monkeypatch, tmp_path):
+    """The guard must not delete a document that actually verifies."""
+    body = b"%PDF-1.7 pinned"
+    spec = _spec(body)
+    _patch(monkeypatch, _FakeResponse(
+        body, {"Content-Type": "application/pdf",
+               "Content-Length": str(len(body))}))
+    out = fetch_source(spec, tmp_path)
+    assert out.read_bytes() == body
+    assert [p.name for p in tmp_path.iterdir()] == [spec.filename]
