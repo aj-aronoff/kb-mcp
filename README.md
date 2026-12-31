@@ -121,3 +121,20 @@ step.
 
 This is the author's own work rather than a course exercise. It is a working MCP
 server with a tested retrieval layer — not a claim to expertise in the protocol.
+
+## Licence
+
+Copyright (C) 2026 Avram (A.J.) Aronoff.
+
+Licensed under the **GNU Affero General Public License, version 3 or later**
+([`LICENSE`](LICENSE), or <https://www.gnu.org/licenses/agpl-3.0.html>). You may
+read, run, study and modify this code freely. If you distribute it, or make a
+modified version available to users over a network, section 13 requires you to
+offer those users the corresponding source under the same licence.
+
+**The corpus is not covered by this licence and is not in this repository.** The
+code is the author's; the documents it indexes are not. `corpus/private/`, the
+built index and any extracted text are gitignored and have never been committed.
+See [`docs/LICENCE-ANALYSIS.md`](docs/LICENCE-ANALYSIS.md) for the terms each
+source document carries and why the private corpus is indexed locally but never
+redistributed.
