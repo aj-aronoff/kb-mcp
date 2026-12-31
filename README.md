@@ -71,7 +71,7 @@ own documentation, written by its author and committed. A fresh clone can build
 an index and query it immediately, with no third-party material involved. The
 server answers questions about its own design.
 
-**`private`** is third-party reference material that is licensed for local
+**`private`** ships empty. It is where a clone may index its own lawfully-held
 indexing but **not** for redistribution. The directory is gitignored and will be
 absent from any clone. `.gitignore` was committed *before* any corpus file was
 copied in, so no commit in this repository's history ever had a corpus file

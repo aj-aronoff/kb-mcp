@@ -16,6 +16,12 @@ Usage::
     python -m kb_mcp.ingest --corpus public-demo
     python -m kb_mcp.ingest --corpus private --rebuild
     python -m kb_mcp.ingest --corpus private --path /some/other/dir
+    python -m kb_mcp.ingest --corpus fetched --fetch
+
+``--fetch`` downloads a corpus's documents from their publishers first, verifying
+a pinned SHA-256 for each. That is how a document which may be read but not
+redistributed gets indexed without this project reproducing it: the repository
+ships a URL, not the file. See ``kb_mcp.fetch``.
 
 ``--path`` indexes a directory **in place** instead of the corpus's default
 location. That exists so material can be indexed without being copied into this
@@ -36,6 +42,7 @@ from pathlib import Path
 
 from .chunking import DEFAULT_MIN, DEFAULT_OVERLAP, DEFAULT_TARGET, chunk_document
 from .extract import SUPPORTED_SUFFIXES, extract
+from .fetch import FETCHABLE, FetchError, fetch_corpus
 from .sources import CORPORA, corpus_root
 from .store import Store
 
@@ -127,6 +134,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--db", type=Path, default=DEFAULT_DB)
     parser.add_argument("--rebuild", action="store_true",
                         help="delete the database first")
+    parser.add_argument("--fetch", action="store_true",
+                        help="download this corpus's documents from their "
+                             "publishers first, verifying each pinned SHA-256")
+    parser.add_argument("--force-fetch", action="store_true",
+                        help="refetch even if a verified copy is already present")
     parser.add_argument("--target", type=int, default=DEFAULT_TARGET)
     parser.add_argument("--overlap", type=int, default=DEFAULT_OVERLAP)
     args = parser.parse_args(argv)
@@ -136,6 +148,23 @@ def main(argv: list[str] | None = None) -> int:
         print(f"removed {args.db}")
 
     directory = args.path or corpus_root(args.corpus)
+
+    if args.fetch or args.force_fetch:
+        if args.corpus not in FETCHABLE:
+            print(
+                f"corpus '{args.corpus}' has no fetchable documents; "
+                f"fetchable: {', '.join(sorted(FETCHABLE)) or '(none)'}",
+                file=sys.stderr,
+            )
+            return 2
+        print(f"fetching corpus '{args.corpus}' from publishers")
+        try:
+            fetch_corpus(args.corpus, directory, force=args.force_fetch)
+        except FetchError as exc:
+            print(f"  FETCH FAILED: {exc}", file=sys.stderr)
+            return 1
+        print()
+
     print(f"corpus '{args.corpus}' from {directory}")
     if not directory.exists():
         print(f"  directory does not exist - nothing to do", file=sys.stderr)

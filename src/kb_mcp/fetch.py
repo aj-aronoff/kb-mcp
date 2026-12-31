@@ -1,0 +1,186 @@
+# kb-mcp - an MCP server over a chunked, citation-carrying knowledge base.
+# Copyright (C) 2026  Avram (A.J.) Aronoff
+#
+# This program is free software: you can redistribute it and/or modify it under
+# the terms of the GNU Affero General Public License as published by the Free
+# Software Foundation, either version 3 of the License, or (at your option) any
+# later version. It is distributed WITHOUT ANY WARRANTY; without even the implied
+# warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU
+# Affero General Public License for more details, in LICENSE or at
+# <https://www.gnu.org/licenses/>.
+
+"""Fetch corpus documents from their publishers instead of shipping them.
+
+Why this exists
+---------------
+Some documents may be indexed but not redistributed. For those, this repository
+ships **a URL and a checksum, never the document**. Each user obtains their own
+copy from the publisher's own public distribution, so nothing is reproduced by
+this project at all. The downloaded file lands in a gitignored directory and is
+never committed, in any form, including as extracted text or embeddings.
+
+What this deliberately does NOT do
+----------------------------------
+It does not defeat an access control. If a URL is behind a login, a form, or a
+bot challenge, the fetch fails and says so. A gate is an answer. Two of the
+documents considered for this corpus are gated that way and are therefore either
+committed under an explicit written permission or left out entirely --- see
+``docs/LICENCE-ANALYSIS.md``.
+
+Integrity
+---------
+Every entry pins a SHA-256 and a byte count. A mismatch **aborts and keeps
+nothing**: a publisher who revises or withdraws a document should break the
+build loudly rather than have this project silently index something else.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import shutil
+import sys
+import tempfile
+import urllib.error
+import urllib.request
+from dataclasses import dataclass
+from pathlib import Path
+
+__all__ = ["FetchSpec", "FETCHABLE", "fetch_source", "fetch_corpus", "FetchError"]
+
+_USER_AGENT = "kb-mcp/0.1 (+https://github.com/aj-aronoff/kb-mcp)"
+_TIMEOUT = 120
+_CHUNK = 1 << 16
+
+
+class FetchError(RuntimeError):
+    """A fetch failed, or what came back was not what was pinned."""
+
+
+@dataclass(frozen=True, slots=True)
+class FetchSpec:
+    """One document obtainable from a publisher, pinned by digest."""
+
+    filename: str
+    url: str
+    sha256: str
+    size: int
+    note: str = ""
+
+    def verify(self, path: Path) -> None:
+        actual_size = path.stat().st_size
+        if actual_size != self.size:
+            raise FetchError(
+                f"{self.filename}: expected {self.size} bytes, got {actual_size}. "
+                "The publisher's file has changed; refusing to index it. Check "
+                "docs/LICENCE-ANALYSIS.md and update the pin deliberately."
+            )
+        digest = hashlib.sha256()
+        with path.open("rb") as handle:
+            while block := handle.read(_CHUNK):
+                digest.update(block)
+        actual = digest.hexdigest()
+        if actual != self.sha256:
+            raise FetchError(
+                f"{self.filename}: SHA-256 mismatch.\n"
+                f"  expected {self.sha256}\n  actual   {actual}\n"
+                "Refusing to index it. Either the publisher revised the document "
+                "or the download was tampered with."
+            )
+
+
+#: Fetchable documents, by corpus name. Deliberately small: a document belongs
+#: here only when its publisher serves it openly and no gate is bypassed.
+FETCHABLE: dict[str, tuple[FetchSpec, ...]] = {
+    "fetched": (
+        FetchSpec(
+            filename="nsp2-findings-and-conclusions-2015.pdf",
+            url=(
+                "https://www.nationalautismcenter.org/wp-content/uploads/"
+                "2015/04/NSP2.pdf"
+            ),
+            sha256=(
+                "da6d35fad00fc2c8a57c387df810372089d723864646f770977d90d70e7cdff5"
+            ),
+            size=905_414,
+            note=(
+                "National Autism Center, 'Findings and Conclusions: National "
+                "Standards Project, Phase 2' (2015), 92 pages. Served openly by "
+                "the publisher: no login, no form, no bot challenge. The report "
+                "states 'No part of this publication may be reproduced without "
+                "the prior written permission of the National Autism Center', "
+                "which is precisely why it is fetched and never shipped --- each "
+                "user obtains it from the publisher, and this project reproduces "
+                "nothing."
+            ),
+        ),
+    ),
+}
+
+
+def fetch_source(spec: FetchSpec, dest_dir: Path, *, force: bool = False) -> Path:
+    """Download one pinned document into ``dest_dir`` and verify it.
+
+    Returns the destination path. A file already present and verifying is left
+    alone unless ``force``. Nothing partial is ever left behind: the download
+    goes to a temporary file and is moved into place only after it verifies.
+    """
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    dest = dest_dir / spec.filename
+
+    if dest.exists() and not force:
+        try:
+            spec.verify(dest)
+        except FetchError:
+            print(f"  {spec.filename}: present but failed verification, refetching",
+                  file=sys.stderr)
+        else:
+            print(f"  {spec.filename:<46} already present, verified")
+            return dest
+
+    request = urllib.request.Request(spec.url, headers={"User-Agent": _USER_AGENT})
+    tmp: Path | None = None
+    try:
+        with urllib.request.urlopen(request, timeout=_TIMEOUT) as response:
+            content_type = (response.headers.get("Content-Type") or "").lower()
+            if "html" in content_type:
+                raise FetchError(
+                    f"{spec.filename}: the server returned HTML, not the document "
+                    f"(Content-Type: {content_type}). This usually means a login "
+                    "page, a consent form, or a bot challenge stands in front of "
+                    "the file. kb-mcp does not attempt to get past one."
+                )
+            with tempfile.NamedTemporaryFile(
+                dir=dest_dir, suffix=".part", delete=False
+            ) as handle:
+                tmp = Path(handle.name)
+                shutil.copyfileobj(response, handle, _CHUNK)
+    except urllib.error.HTTPError as exc:
+        if tmp and tmp.exists():
+            tmp.unlink()
+        raise FetchError(f"{spec.filename}: HTTP {exc.code} from {spec.url}") from exc
+    except urllib.error.URLError as exc:
+        if tmp and tmp.exists():
+            tmp.unlink()
+        raise FetchError(f"{spec.filename}: could not reach {spec.url} ({exc.reason})") from exc
+
+    assert tmp is not None
+    try:
+        spec.verify(tmp)
+    except FetchError:
+        tmp.unlink()
+        raise
+
+    tmp.replace(dest)
+    print(f"  {spec.filename:<46} {spec.size:>9,} bytes  digest verified")
+    return dest
+
+
+def fetch_corpus(corpus: str, dest_dir: Path, *, force: bool = False) -> list[Path]:
+    """Fetch every pinned document for ``corpus``. Raises on the first failure."""
+    specs = FETCHABLE.get(corpus, ())
+    if not specs:
+        raise FetchError(
+            f"corpus {corpus!r} has no fetchable documents; known: "
+            f"{', '.join(sorted(FETCHABLE)) or '(none)'}"
+        )
+    return [fetch_source(spec, dest_dir, force=force) for spec in specs]

@@ -73,20 +73,42 @@ class CorpusSpec:
 
 _OWN_WORK = "Author's own work, distributed with this repository."
 
-_TRIAD_PERMISSION = (
+_VKC_2025_PERMISSION = (
     'Carries an explicit permission in its own credits block: "This publication '
-    "may be distributed as is or, at no cost, may be individualized as an "
-    "electronic file for your production and dissemination, so that it includes "
-    'your organization and its most frequent referrals." Indexed locally under '
-    "that permission. Not redistributed: the permission covers the publication "
-    "whole, this file is an excerpt, and the images are separately owned "
-    "(Images (c)2011 Jupiterimages Corporation)."
+    'may be distributed in its original form at no cost." Distributed with this '
+    "repository under that permission, byte-identical to the publisher's own "
+    "file (4 pages, SHA-256 26a3d1eb...). Retrieved 31 Dec 2026 from "
+    "https://vkc.vumc.org/assets/files/resources/visualsupports.pdf. A full-text "
+    "sweep found no reproduction prohibition and no third-party image credit. "
+    "NOTE: the permission is conditioned on ORIGINAL FORM, so the PDF ships "
+    "unaltered and no extracted text, chunk or index derived from it is ever "
+    "committed. See docs/LICENCE-ANALYSIS.md."
 )
 
-_NSP_UNKNOWN = (
-    "Excerpt with no permission statement in the extracted pages, so its "
-    "distribution terms are UNESTABLISHED. Indexed locally for private use only; "
-    "never redistributed."
+_TRIAD_2011_PERMISSION = (
+    'Carries an explicit permission, printed twice (pages 2 and 5): "This '
+    "publication may be distributed as is or, at no cost, may be individualized "
+    "as an electronic file for your production and dissemination, so that it "
+    'includes your organization and its most frequent referrals." Distributed '
+    "with this repository under that permission as the COMPLETE five-page "
+    "publication (SHA-256 e29a1574...), because \'as is\' means the whole, "
+    "unaltered work. A full-text sweep found no reproduction prohibition. The "
+    "images remain in the publication and are separately owned "
+    "(Images (c)2011 Jupiterimages Corporation); they are never extracted as "
+    "separate assets. Superseded by the 2025 Vanderbilt Kennedy Center edition."
+)
+
+_NSP2_FETCHED = (
+    "FETCHED, NEVER SHIPPED. This repository contains only a URL and a SHA-256 "
+    "for this document; the copy on disk was obtained by the user from the "
+    "publisher's own public distribution at "
+    "www.nationalautismcenter.org/wp-content/uploads/2015/04/NSP2.pdf. The report "
+    "states: 'All rights reserved. No part of this publication may be reproduced "
+    "without the prior written permission of the National Autism Center.' That is "
+    "exactly why it is fetched rather than committed -- this project reproduces "
+    "nothing, and each user's copy comes from the rights holder. Indexed locally "
+    "only; never committed as PDF, text, chunks or embeddings. "
+    "See docs/LICENCE-ANALYSIS.md."
 )
 
 CORPORA: dict[str, CorpusSpec] = {
@@ -126,38 +148,105 @@ CORPORA: dict[str, CorpusSpec] = {
             ),
         ),
     ),
-    "private": CorpusSpec(
-        name="private",
-        directory="corpus/private",
+    "licensed": CorpusSpec(
+        name="licensed",
+        directory="corpus/licensed",
         description=(
-            "Third-party reference material, licensed for local indexing but not "
-            "for redistribution. Gitignored; absent from any clone."
+            "Third-party publications that carry an explicit written permission "
+            "to distribute, quoted in each licence note. They ship with this "
+            "repository unaltered, so a fresh clone can build an index over real "
+            "clinical reference material. Nothing derived from them is committed."
+        ),
+        distributable=True,
+        default_attribution="Third-party publication; see licence note.",
+        default_licence_note=(
+            "Third-party copyright, distributed under an explicit written "
+            "permission quoted in docs/LICENCE-ANALYSIS.md."
+        ),
+        sources=(
+            SourceSpec(
+                filename="visual-supports-vkc-2025.pdf",
+                title="Visual Supports and Autism Spectrum Disorders (2025)",
+                attribution=(
+                    "Vanderbilt Kennedy Center, 'Visual Supports', 2025. Written "
+                    "by Whitney Loring, Psy.D. and Mary Hamilton, M.Ed., BCBA; "
+                    "Vanderbilt Autism Treatment Network Site. A product of the "
+                    "Autism Speaks Autism Treatment Network, supported in part by "
+                    "Grant no. T73MC00050 from MCHB, HRSA, HHS."
+                ),
+                licence_note=_VKC_2025_PERMISSION,
+            ),
+            SourceSpec(
+                filename="visual-supports-tool-kit-2011.pdf",
+                title="Visual Supports Tool Kit (complete, 2011)",
+                attribution=(
+                    "Autism Speaks / Vanderbilt Kennedy Center TRIAD, 'Visual "
+                    "Supports Tool Kit', 2011. Written by Whitney Loring, Psy.D. "
+                    "and Mary Hamilton, M.Ed., BCBA. Autism Treatment Network, a "
+                    "funded program of Autism Speaks, supported by cooperative "
+                    "agreement UA3 MC 11054 through HHS. "
+                    "Images (c)2011 Jupiterimages Corporation."
+                ),
+                licence_note=_TRIAD_2011_PERMISSION,
+            ),
+        ),
+    ),
+    "fetched": CorpusSpec(
+        name="fetched",
+        directory="corpus/fetched",
+        description=(
+            "Documents obtained from their publishers at ingest time rather than "
+            "shipped. The repository carries a URL and a pinned SHA-256 for each; "
+            "the files themselves are gitignored and absent from any clone. This "
+            "is how a document that may be read but not redistributed is indexed "
+            "without this project reproducing it. Run: "
+            "python -m kb_mcp.ingest --corpus fetched --fetch"
         ),
         distributable=False,
         default_attribution="Third-party publication; see licence note.",
         default_licence_note=(
-            "Third-party copyright. Indexed locally only; never redistributed."
+            "Third-party copyright. Fetched from the publisher, indexed locally "
+            "only, never redistributed."
         ),
         sources=(
             SourceSpec(
-                filename="triad-visual-supports-p1-3.pdf",
-                title="Visual Supports Tool Kit (pages 1-3)",
-                attribution=(
-                    "Vanderbilt Kennedy Center TRIAD, Visual Supports Tool Kit, "
-                    "pages 1-3."
+                filename="nsp2-findings-and-conclusions-2015.pdf",
+                title=(
+                    "Findings and Conclusions: National Standards Project, "
+                    "Phase 2 (2015)"
                 ),
-                licence_note=_TRIAD_PERMISSION,
-            ),
-            SourceSpec(
-                filename="nsp-established-treatments-p11-19.pdf",
-                title="National Standards Report: Established Treatments (pages 11-19)",
                 attribution=(
-                    "National Autism Center, National Standards Report, "
-                    "Established Treatments, pages 11-19."
+                    "National Autism Center. (2015). Findings and conclusions: "
+                    "National standards project, phase 2. Randolph, MA: Author. "
+                    "[This is the citation the publication itself prescribes: "
+                    "'For general reference to this publication, or for any use "
+                    "of its content or data, use this citation'.] A Center of "
+                    "May Institute."
                 ),
-                licence_note=_NSP_UNKNOWN,
+                licence_note=_NSP2_FETCHED,
             ),
         ),
+    ),
+    "private": CorpusSpec(
+        name="private",
+        directory="corpus/private",
+        description=(
+            "Your own locally-held material. SHIPS EMPTY and is gitignored: this "
+            "repository indexes nothing here by default. It exists so a clone can "
+            "index third-party documents it holds lawfully without those "
+            "documents, or anything derived from them, ever being committed. "
+            "Every document this project itself indexes carries either an "
+            "explicit written permission (corpus 'licensed') or is fetched from "
+            "its publisher (corpus 'fetched'); nothing is indexed on the strength "
+            "of merely having a copy. See docs/LICENCE-ANALYSIS.md."
+        ),
+        distributable=False,
+        default_attribution="Third-party publication; see licence note.",
+        default_licence_note=(
+            "Third-party copyright, held locally by the operator of this clone. "
+            "Indexed locally only; never redistributed, in any form."
+        ),
+        sources=(),
     ),
 }
 
