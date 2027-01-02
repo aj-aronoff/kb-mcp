@@ -471,7 +471,10 @@ def test_real_model_sees_nothing_in_what_we_call_blank(real):
 @pytest.mark.model
 def test_real_unknown_text(real):
     good = ["rocket", "go \U0001f680", "[SEP] tokens"]
-    bad = ["\U0001f680", "\U0001f98a\U0001f680", "[SEP]", "[PAD] [MASK]", "\U0001f680 " * 254 + "go"]
+    bad = [
+        "\U0001f680", "\U0001f98a\U0001f680", "[SEP]", "[PAD] [MASK]",
+        "\U0001f680 " * 254 + "go",
+    ]
     assert list(real.problems(good + bad)) == [3, 4, 5, 6, 7]
 
 

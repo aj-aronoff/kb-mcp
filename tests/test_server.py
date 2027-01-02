@@ -402,8 +402,9 @@ def test_filters_and_k_reach_both_kinds_of_search(in_process):
     for embedder in (None, FakeEmbedder()):
         in_process._model.embedder = embedder
         assert in_process.search_corpus("activity schedule routines", k=1)["count"] == 1
-        assert in_process.search_corpus("activity schedule routines", corpus="private")["hits"] == []
-        assert in_process.search_corpus("activity schedule routines", source_id="no such")["hits"] == []
+        question = "activity schedule routines"
+        assert in_process.search_corpus(question, corpus="private")["hits"] == []
+        assert in_process.search_corpus(question, source_id="no such")["hits"] == []
 
 
 def test_words_only_by_setting_says_it_is_turned_off(index):

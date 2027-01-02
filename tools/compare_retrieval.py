@@ -11,7 +11,7 @@
 
 """Measure retrieval quality against a fixed query set.
 
-Written BEFORE the semantic layer exists, deliberately: a measurement built after
+Written BEFORE the semantic layer existed, deliberately: a measurement built after
 the thing it measures is a measurement you can tune against without noticing.
 
     python -I tools/compare_retrieval.py --mode lexical
@@ -87,6 +87,7 @@ def _reportable(hit: SearchHit) -> dict[str, Any]:
 # `Store.search` cannot relabel a column.
 
 def _with_mode(name: str) -> Callable[[Store, str, int], list[SearchHit]]:
+    """A function that searches in the mode called ``name``."""
     def run(store: Store, query: str, k: int) -> list[SearchHit]:
         return store.search(query, k=k, mode=name)
     return run
@@ -200,7 +201,8 @@ def check_fixture(store: Store, queries: list[dict[str, Any]],
     missing = sorted(needed - searchable)
     if missing:
         raise FixtureError(
-            "these expected sources are not in the index, or have no chunks, so every query naming them "
+            "these expected sources are not in the index, or have no chunks, "
+            "so every query naming them "
             "would score 0 for the wrong reason:\n  " + "\n  ".join(missing)
             + "\n(run ingest, or fix the ids in the query file)"
         )
@@ -267,6 +269,7 @@ def summarise(ranks: list[int | None], elapsed: list[float], k: int) -> dict[str
 # ── running ──────────────────────────────────────────────────────────────────
 
 def run_mode(store: Store, mode: str, queries: list[dict[str, Any]], k: int) -> dict[str, Any]:
+    """Ask every question in one mode. Returns the ranks, timings and summary."""
     runner = MODES[mode]
 
     # Warm-up excluded from the timings. Loading an embedding model costs
@@ -306,6 +309,7 @@ def run_mode(store: Store, mode: str, queries: list[dict[str, Any]], k: int) -> 
 
 
 def as_markdown(results: list[dict[str, Any]], db: Path, queries_path: Path) -> str:
+    """The ranks and summary as two Markdown tables, one column or row per mode."""
     out: list[str] = []
     modes = [r["mode"] for r in results]
     k = results[0]["k"]
@@ -351,6 +355,7 @@ def as_markdown(results: list[dict[str, Any]], db: Path, queries_path: Path) -> 
 
 
 def main(argv: list[str] | None = None) -> int:
+    """The command line. Bad input exits with 2 and a reason."""
     parser = argparse.ArgumentParser(
         description="Measure retrieval quality against a fixed query set. "
                     "Prints ranks and scores only, never corpus text.")

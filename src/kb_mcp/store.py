@@ -9,7 +9,7 @@
 # Affero General Public License for more details, in LICENSE or at
 # <https://www.gnu.org/licenses/>.
 
-"""SQLite storage and full-text retrieval.
+"""SQLite storage, and search by words, by meaning, or by both.
 
 Schema
 ------
@@ -21,6 +21,14 @@ database — rather than assembling them at query time — is what makes a citat
 ``chunks`` holds the retrievable spans. ``chunks_fts`` is an FTS5 external-content
 index over ``chunks.text``; external content means the text is stored once, not
 twice, and the index refers back by rowid.
+
+Two more tables hold the vectors for searching by meaning. ``vectors.py`` owns them.
+
+Search modes
+------------
+``lexical`` matches words (FTS5 and bm25), ``semantic`` matches meaning (the vectors
+from ``vectors.py``), and ``hybrid`` fuses the two lists by rank. See ``Store.search``.
+The sections below are about ``lexical``.
 
 Ranking
 -------
@@ -198,6 +206,7 @@ class Store:
     # ── lifecycle ────────────────────────────────────────────────────────────
 
     def close(self) -> None:
+        """Close the database."""
         self._db.close()
 
     def __enter__(self) -> "Store":
@@ -242,6 +251,7 @@ class Store:
             return self._insert_chunks(chunks)
 
     def _delete_chunks_for(self, source_id: str) -> None:
+        """Remove a document's chunks and their FTS rows. The caller owns the transaction."""
         rows = self._db.execute(
             "SELECT id, text FROM chunks WHERE source_id = ?", (source_id,)
         ).fetchall()
@@ -293,11 +303,14 @@ class Store:
         """The best ``k`` chunks for a question. An empty query returns nothing.
 
         ``lexical`` matches words, ``semantic`` matches meaning, and ``hybrid``
-        fuses the two, leaving out chunks that are not close in meaning. The last two raise VectorsUnavailable or
-        EmbeddingUnavailable when they cannot run; they never fall back to
-        ``lexical``, which would pass one kind of result off as another. A question
-        the model cannot read matches nothing by meaning, so ``hybrid`` then has only
-        the keyword matches. Scores are only comparable within one search.
+        fuses the two, leaving out chunks that are not close in meaning.
+
+        The last two raise VectorsUnavailable or EmbeddingUnavailable when they
+        cannot run. They never fall back to ``lexical``, which would pass one kind of
+        result off as another. A question the model cannot read matches nothing by
+        meaning, so ``hybrid`` then has only the keyword matches.
+
+        Scores are only comparable within one search.
         """
         if mode not in MODES:
             raise ValueError(f"mode must be one of {', '.join(MODES)}, not {mode!r}")
@@ -332,6 +345,7 @@ class Store:
     def _search_lexical(
         self, query: str, *, k: int, corpus: str | None, source_id: str | None
     ) -> list[SearchHit]:
+        """The chunks sharing words with the question, best bm25 score first."""
         expression = fts_query(query)
         if not expression:
             return []
@@ -458,12 +472,14 @@ class Store:
         ]
 
     def stats(self) -> dict[str, int]:
+        """How many sources and chunks are indexed."""
         sources = self._db.execute("SELECT COUNT(*) AS n FROM sources").fetchone()["n"]
         chunks = self._db.execute("SELECT COUNT(*) AS n FROM chunks").fetchone()["n"]
         return {"sources": sources, "chunks": chunks}
 
     @staticmethod
     def _hit(row: sqlite3.Row | dict[str, Any]) -> SearchHit:
+        """A SearchHit from a row that has all of its columns."""
         return SearchHit(
             chunk_id=row["chunk_id"],
             source_id=row["source_id"],

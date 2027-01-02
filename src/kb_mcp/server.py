@@ -88,10 +88,12 @@ class _Model:
         self.why_not = "it is turned off"
 
     def start_loading(self) -> None:
+        """Load the model in the background, so the server can answer at once."""
         self.why_not = "the model is still loading; search again in a minute or two"
         threading.Thread(target=self._load, name="load-model", daemon=True).start()
 
     def _load(self) -> None:
+        """Runs in its own thread. Sets ``embedder``, or else ``why_not``."""
         try:
             embedder = Embedder(DeviceProfile.resolve())
             embedder.encode_query("load the model now")
@@ -107,6 +109,7 @@ _model = _Model()
 
 
 def _open() -> Store:
+    """The index, for the tools that do not search by meaning."""
     return Store(database_path())
 
 
@@ -118,7 +121,6 @@ def _open() -> Store:
         "before answering any question about the corpus."
     ),
 )
-
 @timed("search_corpus")
 def search_corpus(
     query: str,
@@ -324,6 +326,7 @@ def grounded_answer(question: str) -> str:
 
 
 def main() -> None:
+    """Start the server. KB_MCP_SEARCH=lexical leaves the model out."""
     mode = os.environ.get("KB_MCP_SEARCH") or "hybrid"
     if mode not in ("hybrid", "lexical"):
         raise SystemExit(f"KB_MCP_SEARCH must be hybrid or lexical, not {mode!r}")

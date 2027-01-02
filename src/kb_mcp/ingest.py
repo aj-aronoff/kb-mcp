@@ -208,11 +208,13 @@ def _when_free(db: Path, run: Callable[[], int]) -> int:
 
 
 def _remove_sidecars(db: Path) -> None:
+    """Delete the extra files SQLite keeps beside a database."""
     for suffix in _SIDECARS:
         db.with_name(db.name + suffix).unlink(missing_ok=True)
 
 
 def _remove_database(db: Path) -> None:
+    """Delete a database and the files beside it."""
     db.unlink(missing_ok=True)
     _remove_sidecars(db)
 
@@ -310,6 +312,7 @@ def _embed(path: Path, want_gpu: bool | None) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
+    """The command line. Returns 0 if everything asked for was done."""
     parser = argparse.ArgumentParser(
         prog="kb-mcp-ingest", description="Build the kb-mcp search index."
     )

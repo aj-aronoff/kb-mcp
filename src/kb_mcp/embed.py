@@ -54,6 +54,7 @@ class EmbeddingUnavailable(RuntimeError):
 
 
 def _missing(exc):
+    """The error for packages that are absent or broken, with how to install them."""
     return EmbeddingUnavailable(
         f"Semantic search needs extra packages ({exc}). Install them:\n  {_INSTALL}"
     )
@@ -61,6 +62,7 @@ def _missing(exc):
 
 @dataclass(frozen=True)
 class DeviceProfile:
+    """Where the model runs, and the settings that suit it. Make one with ``resolve``."""
     device: str  # "cpu" or "cuda"
     batch_size: int
     fp16: bool
@@ -141,6 +143,7 @@ class Embedder:
         return sum(len(ids) > self.profile.max_seq_length for ids in self._tokens(texts))
 
     def _tokens(self, texts):
+        """Each text's token ids, uncut, with the start and end tokens."""
         if not texts:
             return []
         with self._lock:
@@ -148,6 +151,7 @@ class Embedder:
             return tokenizer(texts, truncation=False, verbose=False)["input_ids"]
 
     def _encode(self, texts):
+        """Vectors for ``texts``, checked and scaled to length 1."""
         try:
             import numpy as np
         except ImportError as exc:
@@ -175,6 +179,7 @@ class Embedder:
         return vectors / lengths
 
     def _load(self):
+        """The model, loaded from this machine on the first call. Never downloads it."""
         if self._model is None:
             try:
                 from huggingface_hub import snapshot_download
@@ -232,6 +237,7 @@ def _problem(text) -> str | None:
 
 
 def _typed(texts) -> list[str]:
+    """``texts`` as a list, or TypeError. One string would be read letter by letter."""
     if isinstance(texts, str):
         raise TypeError("expected a list of texts, not one string")
     texts = list(texts)

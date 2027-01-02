@@ -11,10 +11,18 @@
 
 """Storage, FTS behaviour and the provenance that must survive a round trip."""
 
+import hashlib
+import subprocess
+import sys
+from dataclasses import replace
+
 import pytest
 
-from kb_mcp.chunking import chunk_document
-from kb_mcp.store import Store, fts_query
+from kb_mcp import store as store_module
+from kb_mcp.chunking import Chunk, chunk_document
+from kb_mcp.embed import DIM, DeviceProfile, Embedder
+from kb_mcp.store import MAX_K, MAX_NEIGHBOURS, Store, fts_query
+from kb_mcp.vectors import VectorsUnavailable, build
 
 
 @pytest.fixture()
@@ -145,17 +153,6 @@ def test_stats(store):
 
 # ── search by meaning (Phase 4, step 5) ──────────────────────────────────────
 # Skipped where numpy and faiss are not installed; keyword search needs neither.
-
-import hashlib  # noqa: E402
-import subprocess  # noqa: E402
-import sys  # noqa: E402
-from dataclasses import replace  # noqa: E402
-
-from kb_mcp import store as store_module  # noqa: E402
-from kb_mcp.chunking import Chunk  # noqa: E402
-from kb_mcp.embed import DIM, DeviceProfile, Embedder  # noqa: E402
-from kb_mcp.store import MAX_K, MAX_NEIGHBOURS  # noqa: E402
-from kb_mcp.vectors import VectorsUnavailable, build  # noqa: E402
 
 
 class AngleEmbedder:

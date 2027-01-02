@@ -218,10 +218,13 @@ chunks, on copies of the index. Medians, with the range in brackets. Loading is 
 |---|---|---|---|
 | 553 chunks, **mains power** | 8.6 s, 64 chunks/s (59 to 69) | 0.25 s, 2,207 chunks/s (845 to 2,300) | about 34 times faster |
 | 5,530 chunks (the same ones, ten times), mains | not measured | 2.2 s, 2,520 chunks/s (2,416 to 2,635) | |
-| 553 chunks, **on battery** | 10.0 s, 55 chunks/s | 0.9 to 1.7 s, 321 to 624 chunks/s | 6 to 11 times faster |
-| one question, on battery | 26 ms | 7 ms | about 4 times faster |
+| 553 chunks, earlier, **probably on battery** | 10.0 s, 55 chunks/s | 0.9 to 1.7 s, 321 to 624 chunks/s | 6 to 11 times faster |
+| one question, same earlier run | 26 ms | 7 ms | about 4 times faster |
 
-- **Battery power makes the GPU several times slower**, and its timings erratic. Measure on mains.
+- **How it was timed:** one process, one warm-up question to load the model, then whole passes over the chunks. On
+  mains, 4 CPU and 16 GPU passes, taken in turns. The ten-times row is 3 passes. Earlier, 3 CPU and 7 to 10 GPU.
+- **On mains the GPU held about 2,600 MHz**, drawing 55 to 80 W. The earlier runs were several times slower and
+  erratic. The power source was not recorded at the time; the laptop had been on battery. Measure on mains.
 - **Loading the packages and model took 50 to 120 s either way**, far longer than making 553 vectors. At this size
   the GPU saves about 8 s of a run that takes one to two minutes. It matters for many thousands of chunks.
 - Peak GPU memory 334 MiB at batch 128.

@@ -93,5 +93,21 @@ in the table, which came first.</p>
 </table></div>
 <p>The three long chunks are 259, 266 and 291 tokens. Semantic search ignores the end of each; keyword search still
 sees all of it. They are left as they are, because splitting them would change the index and the baseline with it.</p>
+
+<h2>CPU against GPU</h2>
+<p class="dim">Laptop RTX 4070 in half precision, 128 chunks at a time; CPU with 4 threads, 32 at a time. Medians,
+with the range in brackets, measured 1 January 2027. Loading is not included.</p>
+<div class="scroll"><table>
+<tr><th>Making vectors</th><th class="n">CPU</th><th class="n">GPU</th><th class="n">GPU is</th></tr>
+<tr><td>553 chunks, mains power</td><td class="n">8.6 s</td><td class="n">0.25 s</td><td class="n">about 34 times faster</td></tr>
+<tr><td>Chunks a second, mains power</td><td class="n">64 (59&ndash;69)</td><td class="n">2,207 (845&ndash;2,300)</td><td class="n"></td></tr>
+<tr><td>Chunks a second over 5,530 chunks, mains power</td><td class="n">not measured</td><td class="n">2,520 (2,416&ndash;2,635)</td><td class="n"></td></tr>
+<tr><td>Chunks a second, earlier, probably on battery</td><td class="n">55</td><td class="n">321 to 624</td><td class="n">6 to 11 times faster</td></tr>
+<tr><td>One question, same earlier run</td><td class="n">26 ms</td><td class="n">7 ms</td><td class="n">about 4 times faster</td></tr>
+</table></div>
+<p><strong>Loading takes longer than the work.</strong> The packages and model took 50 to 120 s on either device, so
+at this size the GPU saves about 8 s of a run that takes one to two minutes.</p>
+<p><strong>Same results.</strong> Hybrid search gave the same five chunks in the same order for all 15 questions.
+Semantic search swapped one pair, whose scores were 0.00005 apart.</p>
 </body>
 </html>
