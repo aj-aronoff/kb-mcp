@@ -17,23 +17,31 @@ paginate, so a citation never claims a page that does not exist.
 
 PDFs have two backends and prefer the better one:
 
-* ``pdftotext -layout`` (poppler) when the binary is on PATH. It preserves column
-  layout, which matters for the multi-column brochures in this corpus.
+* ``pdftotext`` (poppler) when the binary is on PATH. A page with columns is read one
+  column at a time (see ``columns.py``), and any other with ``-layout``, which keeps
+  the rows of a table together.
 * ``pypdf`` otherwise — a pure-Python fallback so the project runs with no system
   dependency, which is what makes the repo portable for anyone who clones it.
 
 Which backend ran is recorded on the page, because extraction quality is part of
 provenance: the same PDF chunked through two backends is not the same input.
+
+A picture is a :class:`Page` of its own, so its words never mix with the text around
+it. It holds the publisher's description (see ``pictures.py``), which needs pypdf.
 """
 
 from __future__ import annotations
 
 import shutil
 import subprocess
+import sys
+import xml.etree.ElementTree as ElementTree
 from dataclasses import dataclass
 from pathlib import Path
 
 from .chunking import normalise
+from .columns import read_columns
+from .pictures import picture_descriptions
 
 __all__ = ["Page", "extract", "extract_pdf", "extract_text", "SUPPORTED_SUFFIXES"]
 
@@ -42,11 +50,16 @@ SUPPORTED_SUFFIXES = {".pdf", ".md", ".txt", ".markdown"}
 
 @dataclass(frozen=True, slots=True)
 class Page:
-    """Normalised text for one page (or one whole non-paginated document)."""
+    """Normalised text for one page (or one whole non-paginated document).
+
+    With ``picture`` set it is not the page's text but what is known about one of its
+    pictures, and there may be several for the same ``number``.
+    """
 
     number: int | None
     text: str
     backend: str
+    picture: bool = False
 
 
 def _pdftotext_available() -> bool:
@@ -54,10 +67,31 @@ def _pdftotext_available() -> bool:
 
 
 def extract_pdf(path: Path) -> list[Page]:
-    """Extract a PDF page by page, preferring poppler, falling back to pypdf."""
+    """Extract a PDF page by page, preferring poppler, falling back to pypdf.
+
+    The pictures come after all of the text.
+    """
     if _pdftotext_available():
-        return _extract_pdf_poppler(path)
-    return _extract_pdf_pypdf(path)
+        pages = _extract_pdf_poppler(path)
+    else:
+        pages = _extract_pdf_pypdf(path)
+    return pages + _described_pictures(path)
+
+
+def _described_pictures(path: Path) -> list[Page]:
+    """One Page for each picture the publisher described."""
+    try:
+        described = picture_descriptions(path)
+    except ImportError:
+        print(f"  pypdf is not installed: pictures not indexed in {path.name}", file=sys.stderr)
+        return []
+    except Exception as exc:  # the text is good, so a damaged description must not lose it
+        print(f"  pictures not indexed in {path.name}: {type(exc).__name__}", file=sys.stderr)
+        return []
+    return [
+        Page(number, normalise(f"Picture: {text}"), "pypdf", picture=True)
+        for number, text in described
+    ]
 
 
 def _page_count_poppler(path: Path) -> int:
@@ -89,8 +123,17 @@ def _extract_pdf_poppler(path: Path) -> list[Page]:
         )
         return [Page(None, normalise(result.stdout), "pdftotext")]
 
+    try:
+        columns = read_columns(path)
+    except (subprocess.CalledProcessError, ElementTree.ParseError) as exc:
+        # Such as an old pdftotext. A PDF that cannot be read at all still raises below.
+        print(f"  columns not separated in {path.name}: {type(exc).__name__}", file=sys.stderr)
+        columns = {}
     pages: list[Page] = []
     for number in range(1, total + 1):
+        if number in columns:
+            pages.append(Page(number, normalise(columns[number]), "pdftotext columns"))
+            continue
         result = subprocess.run(
             ["pdftotext", "-layout", "-f", str(number), "-l", str(number), str(path), "-"],
             capture_output=True,

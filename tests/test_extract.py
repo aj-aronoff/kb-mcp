@@ -92,12 +92,13 @@ def test_a_corrupt_pdf_raises_instead_of_looking_empty(tmp_path, backend):
 
 
 def test_poppler_is_preferred_and_pypdf_is_the_fallback(monkeypatch, tmp_path):
-    monkeypatch.setattr(ex, "_extract_pdf_poppler", lambda _p: "poppler")
-    monkeypatch.setattr(ex, "_extract_pdf_pypdf", lambda _p: "pypdf")
+    monkeypatch.setattr(ex, "_extract_pdf_poppler", lambda _p: ["poppler"])
+    monkeypatch.setattr(ex, "_extract_pdf_pypdf", lambda _p: ["pypdf"])
+    monkeypatch.setattr(ex, "_described_pictures", lambda _p: [])
     monkeypatch.setattr(ex.shutil, "which", lambda _name: "/usr/bin/pdftotext")
-    assert ex.extract_pdf(tmp_path) == "poppler"
+    assert ex.extract_pdf(tmp_path) == ["poppler"]
     monkeypatch.setattr(ex.shutil, "which", lambda _name: None)
-    assert ex.extract_pdf(tmp_path) == "pypdf"
+    assert ex.extract_pdf(tmp_path) == ["pypdf"]
 
 
 def test_no_reader_at_all_says_what_to_install(monkeypatch, tmp_path):

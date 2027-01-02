@@ -133,9 +133,22 @@ chunk.text == normalise(document)[chunk.char_start:chunk.char_end]
 always holds. Provenance is checkable by re-derivation, not asserted. Chunk ids
 are content hashes, so re-ingesting is idempotent.
 
-PDF extraction prefers poppler's `pdftotext -layout` and falls back to `pypdf`
-when poppler is not on `PATH`. **Which backend ran is recorded per document and
-reported by `list_sources`**, because extraction quality is part of provenance.
+PDF extraction prefers poppler's `pdftotext` and falls back to `pypdf` when poppler is
+not on `PATH`. **Which backend ran is recorded per document and reported by
+`list_sources`**, because extraction quality is part of provenance.
+
+**Pages with columns are read one column at a time** (`columns.py`, poppler only).
+`pdftotext -layout` copies the look of the page, so each line ran across both columns
+and mixed two subjects. Tables also have text side by side, and their rows must stay
+together, so a page is only read this way if both sides have wide lines and nothing looks like
+a table. Any other page is read with `-layout`, as before.
+
+**A picture is a chunk of its own** (`pictures.py`), made from the description the
+publisher put in the PDF for screen readers. That needs the `pdf` extra. Nothing looks
+at the picture itself, so one without a description is not indexed, and none is ever
+made up.
+
+To apply either to an existing index, run the ingest again and then `--embed`.
 
 ## Tests
 

@@ -91,7 +91,8 @@ def ingest_corpus(
     directory = root or corpus_root(corpus)
     documents = iter_documents(directory)
 
-    totals = {"documents": 0, "pages": 0, "chunks": 0, "skipped": 0, "dropped": 0}
+    totals = {"documents": 0, "pages": 0, "chunks": 0, "skipped": 0, "dropped": 0,
+              "pictures": 0}
     with Store(db_path) as store:
         for path in documents:
             pages = extract(path)
@@ -100,6 +101,10 @@ def ingest_corpus(
                 print(f"  skip (no text)  {path.name}", file=sys.stderr)
                 continue
 
+            backend = " + ".join(sorted({page.backend for page in pages if not page.picture}
+                                        or {page.backend for page in pages}))
+            page_count = len({page.number for page in pages})
+            pictures = sum(page.picture for page in pages)
             relative = path.relative_to(directory).as_posix()
             source_id = f"{corpus}:{relative}"
             file_spec = spec.spec_for(path.name)
@@ -116,7 +121,7 @@ def ingest_corpus(
                         overlap=overlap,
                         minimum=minimum,
                         # Only paginated text has page numbers to remove.
-                        floor=page_floor if page.number is not None else 0,
+                        floor=0 if page.number is None or page.picture else page_floor,
                         normalised=True,
                         start_ordinal=len(chunks),
                         # The document is protected below, not each page of it.
@@ -147,7 +152,7 @@ def ingest_corpus(
                 title=file_spec.title,
                 path=relative,
                 kind=path.suffix.lower().lstrip("."),
-                backend=pages[0].backend,
+                backend=backend,
                 attribution=file_spec.attribution,
                 licence_note=file_spec.licence_note,
                 distributable=spec.distributable,
@@ -155,11 +160,12 @@ def ingest_corpus(
             )
 
             totals["documents"] += 1
-            totals["pages"] += len(pages)
+            totals["pages"] += page_count
+            totals["pictures"] += pictures
             totals["chunks"] += chunk_total
             print(
-                f"  {path.name:<46} {len(pages):>3} page(s)  {chunk_total:>4} chunk(s)"
-                f"  [{pages[0].backend}]"
+                f"  {path.name:<46} {page_count:>3} page(s)  {chunk_total:>4} chunk(s)"
+                f"  {pictures:>3} picture(s)  [{backend}]"
             )
     return totals
 
