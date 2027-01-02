@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>kb-mcp: retrieval measurements</title>
+<style>
+:root { color-scheme: light dark; --line: light-dark(#d5d9de, #3a4047); --soft: light-dark(#f4f6f8, #20252a);
+  --dim: light-dark(#5b6570, #a3adb8); --accent: light-dark(#0b5cad, #7db8f5); }
+body { font: 16px/1.55 system-ui, sans-serif; max-width: 54rem; margin: 0 auto; padding: 2rem 1rem 4rem;
+  background: light-dark(#fff, #15191d); color: light-dark(#1c2126, #e6eaee); }
+h1 { font-size: 1.7rem; line-height: 1.25; margin: 0 0 .3rem; }
+h2 { font-size: 1.2rem; margin: 2.4rem 0 .6rem; }
+.dim { color: var(--dim); }
+.scroll { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+th, td { padding: .4rem .7rem; border-bottom: 1px solid var(--line); text-align: left; }
+th { background: var(--soft); font-weight: 600; }
+td.n, th.n { text-align: right; }
+td.todo { color: var(--dim); text-align: right; }
+tr.moved td, tr.miss td { background: var(--soft); }
+strong.now { color: var(--accent); }
+code { font-size: .92em; }
+</style>
+</head>
+<body>
+<h1>Retrieval measurements</h1>
+<p class="dim">kb-mcp, Phase 4. Measured 1 January 2027. The source of truth is
+<code>docs/RETRIEVAL-COMPARISON.md</code>; if the two disagree, trust that file.</p>
+
+<h2>The number to beat</h2>
+<p>Fifteen fixed questions, top five results each, on an index of 6 sources and 553 chunks.</p>
+<div class="scroll"><table>
+<tr><th>Measure</th><th class="n">Keyword search</th><th class="n">Semantic</th><th class="n">Hybrid</th></tr>
+<tr><td>Questions answered</td><td class="n"><strong class="now">13 / 15</strong></td><td class="n"><strong>14 / 15</strong></td><td class="n"><strong>14 / 15</strong></td></tr>
+<tr><td>Right answer first (hit@1)</td><td class="n"><strong class="now">0.600</strong></td><td class="n"><strong>0.933</strong></td><td class="n"><strong>0.933</strong></td></tr>
+<tr><td>Right answer in top five (hit@5)</td><td class="n"><strong class="now">0.867</strong></td><td class="n"><strong>0.933</strong></td><td class="n"><strong>0.933</strong></td></tr>
+<tr><td>Mean reciprocal rank (MRR)</td><td class="n"><strong class="now">0.689</strong></td><td class="n"><strong>0.933</strong></td><td class="n"><strong>0.933</strong></td></tr>
+<tr><td>Typical time per question (median)</td><td class="n">4 ms</td><td class="n"><strong>24 ms</strong></td><td class="n"><strong>29 ms</strong></td></tr>
+</table></div>
+<p class="dim">MRR averages 1/rank over all fifteen questions; a miss counts as zero. Times are from the
+one run that measured all three, and include turning the question into a vector. Loading the model is not counted: it
+took 122 seconds, once. Ranks repeat exactly from run to run; times do not.</p>
+
+<h2>Rank for each question</h2>
+<div class="scroll"><table>
+<tr><th>Question</th><th class="n">Keyword, earlier runs</th><th class="n">Keyword</th><th class="n">Semantic</th><th class="n">Hybrid</th></tr>
+<tr class="miss"><td><code>chunk-or-and</code></td><td class="n">miss</td><td class="n">miss</td><td class="n">1</td><td class="n">miss</td></tr>
+<tr><td><code>chunk-size</code></td><td class="n">3</td><td class="n">3</td><td class="n">1</td><td class="n">1</td></tr>
+<tr><td><code>chunk-determinism</code></td><td class="n">1</td><td class="n">1</td><td class="n">1</td><td class="n">1</td></tr>
+<tr><td><code>licence-free-redistribution</code></td><td class="n">1</td><td class="n">1</td><td class="n">1</td><td class="n">1</td></tr>
+<tr><td><code>licence-withdrawn</code></td><td class="n">1</td><td class="n">1</td><td class="n">1</td><td class="n">1</td></tr>
+<tr><td><code>licence-images</code></td><td class="n">2</td><td class="n">2</td><td class="n">1</td><td class="n">1</td></tr>
+<tr class="moved"><td><code>licence-as-is</code></td><td class="n">3</td><td class="n"><strong>4</strong></td><td class="n">1</td><td class="n">1</td></tr>
+<tr><td><code>reg-claude-code</code></td><td class="n">1</td><td class="n">1</td><td class="n">1</td><td class="n">1</td></tr>
+<tr><td><code>reg-no-client</code></td><td class="n">1</td><td class="n">1</td><td class="n">miss</td><td class="n">1</td></tr>
+<tr><td><code>reg-interpreter</code></td><td class="n">1</td><td class="n">1</td><td class="n">1</td><td class="n">1</td></tr>
+<tr><td><code>vs-transitions</code></td><td class="n">1</td><td class="n">1</td><td class="n">1</td><td class="n">1</td></tr>
+<tr><td><code>vs-home-examples</code></td><td class="n">4</td><td class="n">4</td><td class="n">1</td><td class="n">1</td></tr>
+<tr><td><code>nsp-established</code></td><td class="n">1</td><td class="n">1</td><td class="n">1</td><td class="n">1</td></tr>
+<tr><td><code>nsp-scope</code></td><td class="n">1</td><td class="n">1</td><td class="n">1</td><td class="n">1</td></tr>
+<tr class="miss"><td><code>nsp-emerging</code></td><td class="n">miss</td><td class="n">miss</td><td class="n">1</td><td class="n">1</td></tr>
+</table></div>
+
+<h2>What changed, and why</h2>
+<p>One question moved: <code>licence-as-is</code> went from 3rd to 4th, which takes MRR from 0.694 to 0.689. The
+licence document itself is unchanged. An edited passage of <code>CHUNKING.md</code>, which is also in the index, now
+ranks above it.</p>
+<p>So editing anything in <code>docs/corpus/</code> moves the baseline. If that happens before the comparison is
+done, measure keyword search again first.</p>
+
+<h2>Prediction, made before measuring</h2>
+<p>Semantic search should find both misses, and should lose at least one question that keyword search gets right
+first, most likely <code>reg-interpreter</code>. If it wins everything, suspect the questions.</p>
+<p><strong>Result:</strong> it found both misses, and lost one question, <code>reg-no-client</code> rather than the one
+predicted. Hybrid kept that question but missed <code>chunk-or-and</code>. Hybrid was never worse than keyword search.</p>
+<p><strong>Later the same day</strong>, hybrid began ignoring chunks with a similarity below 0.30, and answered 15 of
+15 (MRR 1.000). The cut-off was chosen after looking at these questions, so that is not a fair test. Quote the 0.933
+in the table, which came first.</p>
+<p class="dim">Fifteen questions is a small set, and a rank is for the right document, not the right passage.</p>
+
+<h2>The embedding model on this laptop</h2>
+<p class="dim">all-MiniLM-L6-v2 on the CPU. Each time is a single run, so read it as a rough size.</p>
+<div class="scroll"><table>
+<tr><th>Measured</th><th class="n">Result</th></tr>
+<tr><td>Importing the library, first time / again</td><td class="n">98 s / 44 s</td></tr>
+<tr><td>Loading the model after that</td><td class="n">0.9 s</td></tr>
+<tr><td>Encoding all 553 chunks, 32 at a time</td><td class="n">8.9 s</td></tr>
+<tr><td>Encoding all 553 chunks, 128 at a time</td><td class="n">11.2 s</td></tr>
+<tr><td>Numbers in each vector</td><td class="n">384</td></tr>
+<tr><td>Longest text the model reads</td><td class="n">256 tokens</td></tr>
+<tr><td>Chunks longer than that</td><td class="n">3 of 553</td></tr>
+</table></div>
+<p>The three long chunks are 259, 266 and 291 tokens. Semantic search ignores the end of each; keyword search still
+sees all of it. They are left as they are, because splitting them would change the index and the baseline with it.</p>
+</body>
+</html>

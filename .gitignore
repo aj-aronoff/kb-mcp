@@ -1,15 +1,17 @@
-# ── Load-bearing for the licence rules. See docs/LICENCE-ANALYSIS.md ──
+# ── Load-bearing for the licence rules. See docs/corpus/LICENCE-ANALYSIS.md ──
 # The private corpus is third-party copyright. It is indexed locally and
 # NEVER committed, published or re-hosted. Nor is anything derived from it.
 corpus/private/
 # Fetched at ingest from the publisher. A URL and a SHA-256 are committed; the
-# document never is. See src/kb_mcp/fetch.py and docs/LICENCE-ANALYSIS.md.
+# document never is. See src/kb_mcp/fetch.py and docs/corpus/LICENCE-ANALYSIS.md.
 corpus/fetched/
 data/
 *.sqlite
 *.sqlite-journal
 *.sqlite-wal
 *.sqlite-shm
+# Half-built (.rebuilding) and .lock files. The first holds corpus text.
+*.sqlite.*
 *.extracted.txt
 
 # ── Python ──

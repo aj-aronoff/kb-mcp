@@ -1,0 +1,772 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>kb-mcp Phase 4 — the semantic layer</title>
+<style>
+  :root{--bg:#fbfbfa;--fg:#1d1d1b;--mut:#5b5b57;--line:#ddd9d2;--card:#fff;
+        --ok:#1a7f43;--warn:#9a6a00;--bad:#a42a2a;--acc:#24457a;--accbg:#eef2f9}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--fg);
+       font:16px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
+  .wrap{max-width:60rem;margin:0 auto;padding:1.5rem 1.25rem 5rem}
+  h1{font-size:1.6rem;margin:.2rem 0 .3rem}
+  h2{font-size:1.15rem;margin:2rem 0 .6rem;padding-bottom:.3rem;border-bottom:2px solid var(--line)}
+  .sub{color:var(--mut);font-size:.92rem;margin-bottom:1rem}
+  code{background:#f0eee9;padding:.07em .35em;border-radius:3px;font-size:.88em;
+       font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace}
+  pre{background:#252521;color:#eae8e3;padding:.8rem .9rem;border-radius:6px;overflow-x:auto;
+      font-size:.82rem;line-height:1.45;position:relative}
+  pre code{background:none;color:inherit;padding:0}
+  table{border-collapse:collapse;width:100%;margin:.6rem 0;font-size:.92rem}
+  th,td{border:1px solid var(--line);padding:.4rem .55rem;text-align:left;vertical-align:top}
+  th{background:#f3f1ec;font-weight:600}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:7px;
+        padding:.9rem 1rem;margin:.9rem 0}
+  .note{background:var(--accbg);border-left:4px solid var(--acc);padding:.7rem .9rem;
+        border-radius:0 5px 5px 0;margin:.8rem 0;font-size:.94rem}
+  .warnbox{background:#fdf6e6;border-left:4px solid var(--warn);padding:.7rem .9rem;
+        border-radius:0 5px 5px 0;margin:.8rem 0;font-size:.94rem}
+  .step{background:var(--card);border:1px solid var(--line);border-radius:7px;
+        padding:.85rem 1rem;margin:.8rem 0}
+  .step.done{background:#f4f9f4;border-color:#bcd9bf}
+  .sh{display:flex;align-items:flex-start;gap:.6rem;margin-bottom:.35rem}
+  .sh .n{flex:none;width:1.7rem;height:1.7rem;border-radius:50%;background:#e9e6df;
+         color:var(--mut);font-size:.82rem;font-weight:700;display:flex;
+         align-items:center;justify-content:center}
+  .step.done .sh .n{background:var(--ok);color:#fff}
+  .sh .t{font-weight:650;flex:1}
+  .sh input[type=checkbox]{width:1.15rem;height:1.15rem;margin-top:.22rem;flex:none}
+  .v{font-size:.9rem;color:var(--mut);margin:.4rem 0 .2rem}
+  .v b{color:var(--fg)}
+  .radios{display:flex;gap:1rem;flex-wrap:wrap;font-size:.88rem;margin:.5rem 0 .3rem}
+  .radios label{display:flex;align-items:center;gap:.3rem;cursor:pointer}
+  textarea{width:100%;min-height:3.4rem;border:1px solid var(--line);border-radius:5px;
+           padding:.45rem .55rem;font:inherit;font-size:.88rem;resize:vertical}
+  .bar{position:fixed;left:0;right:0;bottom:0;background:#fff;border-top:1px solid var(--line);
+       padding:.6rem 1.25rem;display:flex;gap:.6rem;align-items:center;
+       box-shadow:0 -2px 8px rgba(0,0,0,.06);z-index:9}
+  button{font:inherit;font-size:.9rem;padding:.42rem .9rem;border:1px solid var(--line);
+         background:#fff;border-radius:5px;cursor:pointer}
+  button:hover{background:#f3f1ec}
+  button.pri{background:var(--acc);color:#fff;border-color:var(--acc)}
+  button.pri:hover{filter:brightness(1.12)}
+  .prog{margin-left:auto;font-size:.88rem;color:var(--mut)}
+  .st{font-size:.85rem;color:var(--mut)}
+  .dots{display:flex;gap:.25rem;flex-wrap:wrap;margin:.5rem 0 0}
+  .dot{width:.72rem;height:.72rem;border-radius:50%;background:#dcd8d1}
+  .dot.on{background:var(--ok)}
+  .copy{position:absolute;top:.4rem;right:.4rem;font-size:.72rem;padding:.16rem .5rem;
+        background:#3c3c37;color:#ddd;border:1px solid #55554e;border-radius:4px;cursor:pointer}
+  .copy:hover{background:#4c4c46}
+  ul{margin:.4rem 0;padding-left:1.3rem}
+  li{margin:.26rem 0}
+  .tag{display:inline-block;font-size:.72rem;padding:.1rem .45rem;border-radius:3px;
+       background:#e9e6df;color:var(--mut);margin-left:.35rem;vertical-align:middle}
+  @media print{.bar,.copy{display:none}.step{break-inside:avoid}}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<h1>kb-mcp Phase 4 — the semantic layer</h1>
+<p class="sub">Plan written 1 January 2027 · to be worked Friday ·
+markdown twin: <code>docs/PHASE-4-SEMANTIC.md</code></p>
+
+<p>Phases 0&ndash;3 are done and committed: the chunker, the FTS5 store, a working MCP server, the
+<code>--fetch</code> path, per-call timing, and the licence position. This phase adds embeddings
+<strong>behind the existing <code>Store</code> interface</strong>, so <code>server.py</code> does not
+change.</p>
+
+<div class="note" style="border-left-width:5px">
+<strong>STEPS 1 AND 10 ARE DONE &mdash; and the baseline is measured on CLEAN data.</strong>
+<p style="margin:.4rem 0 0">The first baseline was <strong>discarded and re-measured</strong>. A.J.
+chose not to measure against an index with two known defects, which reversed the plan's own ordering:
+step 10's chunker fix was folded into step 1, so there was <strong>one rebuild and one baseline
+instead of two</strong>.</p>
+<pre><code>index: 6 sources, 553 chunks   (two 2-character folios dropped; 546 -&gt; 545 -&gt; 550 -&gt; 554 -&gt; 553)
+
+lexical (FTS5 bm25)   13/15 answered   hit@1 0.600   hit@5 0.867   MRR 0.689
+                      median 2.2 ms    (warm-up 9.8 ms, excluded)</code></pre>
+<p style="margin:.4rem 0 0"><strong>The baseline was measured four times. One rank moved, in
+the last run:</strong> <code>licence-as-is</code> went from 3 to 4, because an edited passage of
+<code>CHUNKING.md</code>, itself in the index, now ranks above it. The third run happened because the
+first cleanup was itself wrong: a review found the chunk filter was deleting <strong>alphabetic
+headings</strong>, four of the six chunks it removed. It was rewritten around one invariant
+&mdash; <strong>no chunk containing a letter is ever dropped</strong> &mdash; and the index rebuilt.</p>
+<p style="margin:.4rem 0 0">That the first three agreed is the expected result, not evidence the cleanup was
+pointless: the contamination had <em>not happened yet</em> (the notes were one ingest away), and a
+2-character folio is noise to bm25 &mdash; it only becomes a problem as a <strong>unit vector
+competing on cosine</strong>, which is step 2 onward. <strong>An unchanged number and a trustworthy
+number are two different facts.</strong></p>
+<p style="margin:.4rem 0 0"><strong>What the cleanup bought:</strong> <code>public-demo</code> is
+rooted at <code>docs/corpus/</code> so working notes <em>cannot</em> leak in, and
+<code>check_fixture</code> now <strong>raises</strong> on an unexpected source instead of warning.</p>
+<p style="margin:.4rem 0 0">Harness <code>tools/compare_retrieval.py</code> (372 lines), query set
+<code>tests/queries.json</code> (15 fixed queries), tests
+<code>tests/test_compare_retrieval.py</code> (27). Full suite <strong>100 passed</strong>
+(73 pre-existing + 27 new). The baseline is <strong>identical before and after</strong> the review
+fixes, so those fixes did not move the measurement.</p>
+<p style="margin:.4rem 0 0"><strong>This is not a weak baseline.</strong> bm25 answered 13 of 15 at
+~2.5&nbsp;ms. Semantic must beat that, not a strawman. The two misses &mdash;
+<code>chunk-or-and</code> and <code>nsp-emerging</code> &mdash; are both paraphrase-shaped, which is
+the honest headroom. Full figures and the recorded prediction:
+<code>docs/RETRIEVAL-COMPARISON.md</code>.</p></div>
+
+<div class="warnbox"><strong>The per-step review is now ENFORCED, not a convention.</strong>
+<code>~/.claude/hooks/code-review-gate.py</code> (PreToolUse / Bash, registered 1 Jan 2027 and
+verified firing) <strong>denies</strong> a Bash command that would execute an edited
+<code>.py</code>, <code>.ksh</code> or <code>.sh</code> until <code>/code-review</code> has run.
+<code>pytest</code> and <code>ksh -n</code> warn instead of blocking; <strong>reading is never
+blocked</strong>, because reading the file is how the review happens. A dry-run flag is
+<em>not</em> a bypass &mdash; <code>mqfailover.ksh -d</code> is exactly what let the
+<code>grep -c</code> defect look fine on 31 Dec 2026.</div>
+
+<h2>What is already true &mdash; verified 1 Jan 2027, not assumed</h2>
+<p class="sub" style="margin:-.3rem 0 .6rem">Measured on this machine. Do not re-derive these.</p>
+<table>
+<tr><th style="width:9rem">venv</th><td><code>MCP-server/.venv</code>, <strong>Python 3.14.4</strong>
+ &mdash; not 3.15.2; the original plan was wrong</td></tr>
+<tr><th>installed</th><td><code>faiss-cpu 1.16.1</code> &middot; <code>sentence-transformers 6.3.0</code>
+ &middot; <code>torch 2.16.0+cpu</code> &middot; <code>numpy 2.6.0</code></td></tr>
+<tr><th>GPU</th><td><strong>present</strong> &mdash; NVIDIA GeForce RTX 4070 Laptop,
+ <strong>8188 MiB</strong>, compute 8.9, driver 610.74 <em>(checked with <code>nvidia-smi</code>
+ 1 Jan 2027)</em></td></tr>
+<tr><th>torch / CUDA</th><td><strong>CPU-only by choice</strong> &mdash;
+ <code>torch.cuda.is_available()</code> is <code>False</code>, zero nvidia packages</td></tr>
+<tr><th>model</th><td><code>all-MiniLM-L6-v2</code>, <strong>384 dimensions</strong>, pre-cached
+ (88 MB in <code>~/.cache/huggingface</code>); 12.9 s cold load, 0.18 s to encode two sentences</td></tr>
+<tr><th>index</th><td><code>data/kb.sqlite</code> &mdash; <strong>6 sources, 553 chunks</strong></td></tr>
+</table>
+
+<p>Chunks per source: <code>nsp2-findings</code> 434 &middot; <code>visual-supports-tool-kit</code> 39
+&middot; <code>visual-supports-vkc</code> 32 &middot; <code>LICENCE-ANALYSIS</code> 30 &middot;
+<code>CHUNKING.md</code> 8 &middot; <code>MCP-REGISTRATION</code> 3.</p>
+
+<div class="note"><strong>553 chunks is small, and the design turns on that.</strong> At 384
+dimensions it is a 553 &times; 384 float32 matrix &mdash; about <strong>829 KiB</strong>. See
+&ldquo;Which FAISS index&rdquo; below.</div>
+
+<div class="warnbox"><strong>Why <code>torch</code> CPU-only was installed first.</strong>
+<code>pip install sentence-transformers</code> on its own pulls <code>cuda-toolkit</code>,
+<code>nvidia-cublas</code>, <code>nvidia-cuda-nvrtc</code> and a dozen more &mdash; multiple GB of GPU
+libraries. Installing <code>torch</code> from the CPU index first makes the dependency already
+satisfied. <strong>If this venv is ever rebuilt, do it in that order again.</strong>
+<p style="margin:.5rem 0 0"><strong>Correction, 1 Jan 2027:</strong> an earlier draft of this page
+said the CPU-only install was chosen because this is &ldquo;a box with no GPU&rdquo;.
+<strong>That was wrong</strong> &mdash; there is one, see the table above. CPU-only is still the
+right call for this corpus, but for a different reason, and the reason matters. See
+<em>Device</em> below.</p>
+<pre><button class="copy">copy</button><code>.venv/bin/python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+.venv/bin/python -m pip install sentence-transformers faiss-cpu</code></pre></div>
+
+<div class="note"><strong>Truncation: 3 of 553 chunks are slightly too long.</strong> An earlier version
+of this page said none were, judging by characters. Counted in tokens, three are over the limit.
+<pre><code>chunks             553
+min / median / max   2 / 699 / 948 characters
+over 256 tokens      3   (259, 266 and 291)</code></pre>
+<p style="margin:.4rem 0 0">Semantic search will ignore the end of those
+three; keyword search still sees all of them. They stay as they are, because splitting them would
+change the index and the baseline with it. Step 3 reports the count instead of refusing to build.</p></div>
+
+<div class="warnbox"><strong>But the same measurement found a real defect.</strong>
+<strong>Two chunks are 2 characters long</strong> (7 are under 50, 22 under 200), all in the fetched
+NSP PDF &mdash; almost certainly a <code>pdftotext</code> artifact such as a page number surviving as
+its own paragraph. A 2-character chunk still becomes a unit vector, and <strong>cosine similarity has
+no notion of &ldquo;too short to mean anything&rdquo;</strong>, so it can out-rank a real chunk and
+contribute a rank to the fusion. bm25 barely notices such a chunk, so <strong>this is a defect the
+semantic layer introduces rather than inherits</strong>. Recorded as item 9 in
+<code>docs/CODE-IMPROVEMENTS.md</code>; <strong>deliberately not fixed before step 1</strong>, because
+fixing it changes chunk ids and so would move the baseline out from under the comparison.</div>
+
+<h2>The rule that governs this phase</h2>
+<div class="card">
+<p><strong>Licence rules still apply, unchanged.</strong> Embeddings are derived from the text, so:</p>
+<ul>
+<li>The FAISS index file goes in <code>data/</code>, which is <strong>gitignored</strong>. Never commit it.</li>
+<li>Never print a passage while testing. <strong>Counts, scores and chunk ids only.</strong></li>
+<li><code>licensed</code> and <code>fetched</code> stay out of anything published.
+ <code>public-demo</code> is the only corpus a reader of the repo can rebuild.</li>
+</ul>
+</div>
+
+<h2>Device: CPU by default, GPU behind a flag</h2>
+<div class="warnbox"><strong>Default is CPU. The GPU is opt-in and must stay opt-in.</strong>
+A.J. asked for the flag on 1 Jan 2027; <strong>the default-off half of that request is the important
+half.</strong></div>
+
+<table>
+<tr><th style="width:11rem">env var</th><td><code>KB_GPU=1</code></td></tr>
+<tr><th>CLI</th><td><code>ingest.py --gpu</code></td></tr>
+<tr><th>default</th><td><strong>off</strong> &mdash; CPU</td></tr>
+<tr><th>resolution order</th><td>explicit argument &gt; env var &gt; default off</td></tr>
+</table>
+
+<div class="warnbox"><strong><code>--gpu</code> must fail loudly, not fall back silently.</strong>
+If <code>KB_GPU=1</code> is set and <code>torch.cuda.is_available()</code> is <code>False</code>,
+raise with the reason &mdash; &ldquo;asked for GPU, torch is <code>2.16.0+cpu</code>, reinstall from
+the CUDA index&rdquo;. A silent downgrade to CPU is the <code>set_recovery_enabled</code> failure all
+over again: the thing you asked for did not happen and the run reported success.
+<strong>Verify the result, never the exit code</strong> &mdash; CLAUDE.md &sect;7.</div>
+
+<h3>What actually changes with the device &mdash; and what does not</h3>
+<p>Checked 1 Jan 2027 by loading the model and reading its config, not assumed:</p>
+<pre><button class="copy">copy</button><code>sentence_bert_config.json   max_seq_length          256   &lt;- ships with the weights
+config.json                 max_position_embeddings 512   &lt;- architecture hard ceiling
+SentenceTransformer(device='cpu').max_seq_length    256</code></pre>
+
+<div class="note"><strong><code>max_seq_length</code> is NOT device-dependent.</strong> It is 256
+because the model was <em>distilled</em> at 256, and that value is read from a JSON file shipped with
+the weights. The architecture caps at 512 on any device. Raising it to 512 on a GPU would not improve
+anything &mdash; the model has no training signal past 256, so longer inputs get <em>worse</em>
+embeddings, not better ones. <strong>Do not key <code>max_seq_length</code> to the device. It is a
+model fact.</strong></div>
+
+<p>What <em>is</em> device-dependent:</p>
+<table>
+<tr><th style="width:9rem">knob</th><th style="width:6rem">CPU</th><th style="width:6rem">GPU</th><th>why</th></tr>
+<tr><td><code>batch_size</code></td><td>32</td><td>128</td><td>VRAM is the constraint; 8 GB takes
+ 128 &times; 256 tokens at 384 dims easily</td></tr>
+<tr><td>precision</td><td>fp32</td><td>fp16</td><td>Ada has fp16 tensor cores; on CPU fp16 is
+ <em>slower</em>, not faster</td></tr>
+<tr><td><code>set_num_threads</code></td><td>leave default</td><td>n/a</td><td>overriding it has hurt
+ more often than helped</td></tr>
+</table>
+
+<p>So the device profile is a small frozen dataclass, and <code>max_seq_length</code> sits in it as an
+explicit, device-independent constant with the ceiling documented beside it:</p>
+<pre><button class="copy">copy</button><code>@dataclass(frozen=True)
+class DeviceProfile:
+    device: str            # "cpu" | "cuda"
+    batch_size: int        # 32 | 128
+    fp16: bool             # False | True
+    max_seq_length: int = 256   # model fact, NOT device-dependent. Ceiling 512.
+
+    @classmethod
+    def resolve(cls, want_gpu: bool | None = None) -&gt; "DeviceProfile":
+        ...  # raises if want_gpu and not torch.cuda.is_available()</code></pre>
+
+<h3>Both paths get written, both paths get tested</h3>
+<p>Every function that touches the model <strong>takes the profile</strong>; none of them branch on
+<code>torch.cuda</code> themselves. <strong>One branch, at resolve time.</strong> That is what makes
+the CPU path testable without a GPU and the GPU path testable without rewriting anything.</p>
+
+<div class="note"><strong>The parity test is the one that matters</strong> (step 9). Encode the same
+corpus on both devices and assert the <strong>ranking</strong> is identical across the query set.
+fp16 will not give bit-identical vectors &mdash; it is not supposed to &mdash; so assert on
+<strong>retrieved chunk ids and their order</strong>, never on float equality. If the ranking
+differs, fp16 is costing recall and the GPU path needs fp32.</div>
+
+<h3>Why CPU is still the default for this corpus</h3>
+<p>553 chunks &times; 384 dims is <strong>829 KiB</strong>. The model loads in 12.9 s and encodes two
+sentences in 0.177 s, so a full index build is dominated by process startup, not arithmetic. A GPU
+makes an already-instant thing instant. It also adds several GB of <code>nvidia-*</code> wheels and a
+second failure mode &mdash; driver/runtime mismatch &mdash; on the day the goal is working retrieval.</p>
+<p><strong>Where the 4070 would genuinely earn its place, none of it this phase:</strong> running a
+quantized 7&ndash;8B model locally for grounded generation; LoRA fine-tuning (which would turn a
+course completion into something actually run); or a corpus one to two orders of magnitude larger.</p>
+
+<h2>Design: where vectors plug in</h2>
+<p><code>Store.search()</code> today returns <code>list[SearchHit]</code> ordered by
+<code>-bm25(chunks_fts)</code>. <code>server.py</code> calls it and never sees SQL.
+<strong>That boundary is the whole reason this phase is cheap</strong> &mdash; keep it.</p>
+
+<pre><button class="copy">copy</button><code>Store.search(query, k, corpus, source_id)          &lt;- signature does NOT change
+   |-- _search_lexical()   FTS5 + bm25             &lt;- today's body, moved
+   |-- _search_semantic()  FAISS + MiniLM          &lt;- new
+   \-- _fuse()             reciprocal-rank fusion  &lt;- new</code></pre>
+
+<p>Add one keyword-only argument whose default preserves today's behaviour:</p>
+<pre><button class="copy">copy</button><code>def search(self, query, *, k=5, corpus=None, source_id=None, mode="hybrid")</code></pre>
+<p><code>mode</code> in <code>{"lexical", "semantic", "hybrid"}</code>. <strong>Default
+<code>hybrid</code> only after step 6 says it is better</strong> &mdash; until then default
+<code>lexical</code>, so a retrieval regression cannot ship silently.</p>
+
+<h3 style="font-size:1rem;margin:1.2rem 0 .3rem">Which FAISS index</h3>
+<p><strong><code>IndexFlatIP</code> on L2-normalised vectors.</strong> Exact search, no training, no
+parameters.</p>
+<p>At 553 chunks an approximate index (<code>IVFFlat</code>, <code>HNSW</code>) is
+<strong>actively wrong</strong>: it trades exactness for speed you do not need at this size, and
+<code>IndexIVFFlat</code> requires a training step that wants far more vectors than this corpus has.
+Approximate indexing starts earning its keep around 10<sup>5</sup>&ndash;10<sup>6</sup> vectors.</p>
+<div class="note">Normalise and use inner product, which then <strong>equals cosine similarity</strong>.
+Do not use <code>IndexFlatL2</code> and then talk about cosine &mdash; they are not the same thing
+unless you normalise.</div>
+
+<h3 style="font-size:1rem;margin:1.2rem 0 .3rem">Mapping FAISS ids back to chunks</h3>
+<div class="note"><b>Built differently, 1 Jan 2027:</b> the vector itself is stored beside its
+<code>chunk_id</code>, in the same database, so there is no <code>rowpos</code> to keep in step with a
+second file. The SQL below is the earlier design; the real schema is in <code>vectors.py</code>.</div>
+<p>FAISS returns <strong>row positions</strong>, not your ids. Store the mapping explicitly &mdash; do
+not rely on insertion order matching a <code>SELECT</code> without <code>ORDER BY</code>:</p>
+<pre><button class="copy">copy</button><code>CREATE TABLE IF NOT EXISTS embeddings (
+    rowpos     INTEGER PRIMARY KEY,   -- position in the FAISS index
+    chunk_id   TEXT NOT NULL UNIQUE REFERENCES chunks(chunk_id),
+    model      TEXT NOT NULL,         -- 'all-MiniLM-L6-v2'
+    dim        INTEGER NOT NULL       -- 384
+);</code></pre>
+<p><code>model</code> and <code>dim</code> are in the table on purpose: <strong>an index built with a
+different model is silently meaningless</strong>, and this lets the loader refuse rather than return
+nonsense.</p>
+
+<h3 style="font-size:1rem;margin:1.2rem 0 .3rem">The filter problem &mdash; read before writing
+<code>_search_semantic</code></h3>
+<p><code>search()</code> accepts <code>corpus</code> and <code>source_id</code> filters. FTS5 applies
+them in SQL. <strong>FAISS cannot</strong> &mdash; it knows nothing about your metadata. Two options:</p>
+<ul>
+<li><strong>Over-fetch then filter</strong> &mdash; ask FAISS for <code>k * 5</code>, drop what fails
+ the filter, take <code>k</code>. Simple; can under-return when a filter is narrow.</li>
+<li><strong><code>IDSelector</code></strong> &mdash; FAISS can restrict a search to a set of ids.</li>
+</ul>
+<div class="warnbox"><strong>Start with over-fetch and a documented <code>k * 5</code>.</strong> At 553
+chunks the cost is nil. Then write the test that proves a narrow filter still returns <code>k</code>
+results where <code>k</code> exist &mdash; that is the case this approach gets wrong, and it should
+fail loudly rather than quietly hand back three hits for <code>k=5</code>.</div>
+
+<h2>The corpus leaks into itself &mdash; found 1 Jan 2027, and it blocks step 4</h2>
+
+<div class="warnbox"><strong><code>public-demo</code> is rooted at <code>docs/</code>, and this
+page's own siblings now live there.</strong>
+<code>sources.py:115</code> sets <code>CorpusSpec(directory="docs")</code>;
+<code>ingest.py:51-58</code> <code>rglob</code>s every file whose suffix is in
+<code>SUPPORTED_SUFFIXES</code> (<code>.pdf .md .txt .markdown</code>).
+<p style="margin:.5rem 0 0"><strong>It is not only <code>--rebuild</code>.</strong>
+<code>ingest_corpus</code> calls <code>replace_source</code> for <em>every file it walks</em>, so
+<strong>any</strong> <code>ingest --corpus public-demo</code> adds
+<code>PHASE-4-SEMANTIC.md</code>, <code>CODE-IMPROVEMENTS.md</code> and
+<code>RETRIEVAL-COMPARISON.md</code> as corpus sources &mdash; <strong>6 &rarr; 9</strong> &mdash;
+and the baseline moves for a reason that has nothing to do with retrieval. They discuss chunking and
+licences, the exact topics the <code>chunk-*</code> and <code>licence-*</code> queries probe.
+<code>PHASE-4-SEMANTIC.html</code> is safe only because <code>.html</code> is not a supported
+suffix.</p>
+<p style="margin:.5rem 0 0"><strong>And <code>--rebuild</code> deletes the WHOLE database</strong>
+(<code>args.db.unlink()</code>), not one corpus. Verified recoverable: all three source PDFs are on
+disk (<code>corpus/licensed</code> 2 files, <code>corpus/fetched</code> 1 file), so a rebuild needs
+<strong>no network</strong>.</p></div>
+
+<div class="note"><strong>Decision (A.J., 1 Jan 2027): point <code>public-demo</code> at
+<code>docs/corpus/</code></strong> and move the three real corpus documents there, so a working
+document can never leak in again. That is <strong>step 1 below</strong>, and it costs one controlled
+rebuild plus new source ids &mdash; which is why the baseline is re-measured immediately after.
+<p style="margin:.4rem 0 0">A half-measure is already in place: <code>check_fixture()</code>
+<strong>raises</strong> when an expected source is missing and also when the index
+holds sources no query expects. That makes the contamination visible rather than silent; it does not
+prevent it.</p></div>
+
+<h2>The 2-character chunks: a precise diagnosis, not "a pdftotext artifact"</h2>
+<div class="note"><strong>The minimum guard is one-sided.</strong> Measured 1 Jan 2027:
+<pre><code>page 28  ordinals 133..143   lengths [2, 803, 944, 373, 569, 882, ...]
+page 30  ordinals 152..163   lengths [2, 803, 939, 334, 880, 936, ...]</code></pre>
+<p style="margin:.4rem 0 0">The 2-char chunk is the <strong>first</strong> chunk on its page, not the
+last. <code>chunking.py:245</code> merges only a sub-minimum <strong>trailing</strong> chunk
+(<code>last_end - last_start &lt; minimum</code>). A short <strong>leading</strong> chunk &mdash;
+exactly what a page header or page number produces &mdash; is never merged.
+<strong><code>DEFAULT_MIN</code> is already 120</strong>, so tuning it would change nothing. The fix
+is to merge a sub-minimum leading chunk <em>forward</em>, mirroring the trailing case. That is step
+10, deliberately after the comparison, because it changes chunk ids.</p></div>
+
+<h2>Steps</h2>
+<p class="sub" style="margin:-.3rem 0 .6rem">In order. Each small enough to finish and verify.
+Tick as you go, not at the end.</p>
+<div class="dots" id="dots"></div>
+
+<div class="warnbox"><strong>Two rules for this phase, both from A.J., 1 Jan 2027.</strong>
+<p style="margin:.4rem 0 0"><strong>1. Measurements first.</strong> The harness and the lexical
+baseline are <strong>step 1</strong>, before a line of embedding code exists. Building the measurement
+after the thing it measures is how you end up tuning against a number you cannot reproduce &mdash; and
+how &ldquo;semantic feels better&rdquo; gets repeated without evidence.</p>
+<p style="margin:.4rem 0 0"><strong>2. <code>/code-review</code> after every step</strong>, not once at
+the end. The 1 Jan 2027 lesson in CLAUDE.md &sect;7 is that <em>a fix is new code and testing is not
+review</em>. The <code>PostToolUse</code> hook will name each <code>.py</code> file as pending;
+<strong>reading that reminder is not reviewing it.</strong></p></div>
+
+<div class="note"><strong>Findings that are real but out of scope for the step</strong> go in
+<code>docs/CODE-IMPROVEMENTS.md</code> rather than being fixed inline &mdash; a review that triggers an
+unrelated rewrite stops being a review. <strong>That file now has eleven entries. Read it before
+step 1.</strong></div>
+
+<div class="step" data-step="s1"><div class="sh">
+  <input type="checkbox" data-k="s1__done" checked><div class="n">1</div>
+  <div class="t">&#10003; DONE &mdash; closed the corpus boundary, then re-baselined</div></div>
+  <p>Create <code>docs/corpus/</code>; move <code>CHUNKING.md</code>,
+  <code>LICENCE-ANALYSIS.md</code> and <code>MCP-REGISTRATION.md</code> into it; point
+  <code>sources.py</code>'s <code>public-demo</code> <code>CorpusSpec(directory=...)</code> there.
+  Rebuild all three corpora <strong>from the local PDFs &mdash; no network needed</strong>.</p>
+  <p><strong>Then re-measure.</strong> Source ids change, so <code>queries.json</code>'s
+  <code>expected</code> values and <code>RETRIEVAL-COMPARISON.md</code> must be updated in the same
+  step. <strong>The old baseline is not comparable across this change</strong> &mdash; say so in the
+  doc rather than quietly reusing the numbers.</p>
+  <p class="v"><b>Verify:</b> 6 sources; chunk count within a chunk or two of 553; <code>check_fixture</code> reports <strong>no unexpected sources</strong>.</p>
+  <p class="v" style="border-left-color:#b45309"><b>Then:</b> <code>/code-review</code> &mdash;
+  <strong>enforced by the gate</strong>, not optional.</p>
+  <div class="radios">
+    <label><input type="radio" name="s1__st" data-k="s1__st" value="pass"> pass</label>
+    <label><input type="radio" name="s1__st" data-k="s1__st" value="problem"> hit a problem</label>
+    <label><input type="radio" name="s1__st" data-k="s1__st" value="skip"> skipped</label></div>
+  <textarea data-k="s1__notes" placeholder="source ids after the move; new baseline figures"></textarea></div>
+
+<div class="step" data-step="s2"><div class="sh">
+  <input type="checkbox" data-k="s2__done"><div class="n">2</div>
+  <div class="t"><code>embed.py</code> &mdash; <code>DeviceProfile</code> + lazy model wrapper</div></div>
+  <p>One class, <strong>lazy-loading</strong> the model. <code>encode_chunks</code> (batched) and
+  <code>encode_query</code> (single). <strong>Normalise in both.</strong>
+  <code>DeviceProfile.resolve()</code> per <em>Device</em> above &mdash; <strong>default CPU, raises
+  rather than downgrading.</strong> This is the only file that consults
+  <code>torch.cuda</code>.</p>
+  <p class="v"><b>Verify:</b> shape <code>(2, 384)</code>, norms 1.0, <code>resolve()</code> defaults to CPU, and <strong>it raises</strong> when GPU is demanded and unavailable.</p>
+  <p class="v"><b>Done 1 Jan 2027:</b> 60 fast tests, 11 with the real model, last review clean.
+  Error-message items 58, 60 and 61 in <code>CODE-IMPROVEMENTS.md</code> are open.</p>
+  <p class="v" style="border-left-color:#b45309"><b>Then:</b> <code>/code-review</code> &mdash;
+  <strong>enforced by the gate</strong>, not optional.</p>
+  <div class="radios">
+    <label><input type="radio" name="s2__st" data-k="s2__st" value="pass"> pass</label>
+    <label><input type="radio" name="s2__st" data-k="s2__st" value="problem"> hit a problem</label>
+    <label><input type="radio" name="s2__st" data-k="s2__st" value="skip"> skipped</label></div>
+  <textarea data-k="s2__notes" placeholder="shapes, norms, and what the raise said"></textarea></div>
+
+<div class="step" data-step="s3"><div class="sh">
+  <input type="checkbox" data-k="s3__done"><div class="n">3</div>
+  <div class="t"><code>vectors.py</code> &mdash; build and load the FAISS index</div></div>
+  <p>The vectors go in the same SQLite file as the chunks, <strong>in one transaction</strong>; there is
+  no separate <code>data/kb.faiss</code>. FAISS searches a copy in memory. <code>load()</code> refuses
+  vectors that are out of date, damaged, or from another model.</p>
+  <p class="v"><b>Also:</b> chunks the model cannot use are left out and reported, as is the count over
+  the model's limit (3 today).</p>
+  <p class="v"><b>Verify:</b> every chunk is either indexed or reported, on a copy of the real index.</p>
+  <p class="v"><b>Done 1 Jan 2027:</b> 553 of 553 indexed, none left out, 3 over the limit. 34 fast tests,
+  1 with the real model. Single run on this laptop: build 9.4 s, load 271 ms (first use), search 0.03 ms.</p>
+  <p class="v" style="border-left-color:#b45309"><b>Then:</b> <code>/code-review</code> &mdash;
+  <strong>enforced by the gate</strong>, not optional.</p>
+  <div class="radios">
+    <label><input type="radio" name="s3__st" data-k="s3__st" value="pass"> pass</label>
+    <label><input type="radio" name="s3__st" data-k="s3__st" value="problem"> hit a problem</label>
+    <label><input type="radio" name="s3__st" data-k="s3__st" value="skip"> skipped</label></div>
+  <textarea data-k="s3__notes" placeholder="ntotal, build time, any mismatch"></textarea></div>
+
+<div class="step" data-step="s4"><div class="sh">
+  <input type="checkbox" data-k="s4__done"><div class="n">4</div>
+  <div class="t"><code>ingest.py --embed</code> and <code>--gpu</code></div></div>
+  <p><strong><code>--embed</code> must NOT re-walk the corpus directory.</strong> It reads chunks
+  already in the database. That is what stops step 1's fix from being undone the first time anyone
+  embeds.</p>
+  <p class="v"><b>Also:</b> hold the ingest lock for the whole build, or a <code>--rebuild</code> can
+  discard the new vectors. It must work without <code>--corpus</code>, because the error messages tell
+  people to run exactly that.</p>
+  <p class="v"><b>Verify:</b> counts only in the output; <code>device=cpu</code> printed so the default is <em>visible</em>; <code>--gpu</code> either uses the GPU or <strong>fails with the reason</strong> (today it must fail &mdash; that failure is the test).</p>
+  <p class="v"><b>Done 1 Jan 2027:</b> run on the real index: 553 of 553 on the CPU, 65 s in all, chunks
+  unchanged. Full suite 426 passed. Older indexing problems 62&ndash;66 are logged in
+  <code>CODE-IMPROVEMENTS.md</code>; none shows in this index.</p>
+  <p class="v" style="border-left-color:#b45309"><b>Then:</b> <code>/code-review</code> &mdash;
+  <strong>enforced by the gate</strong>, not optional.</p>
+  <div class="radios">
+    <label><input type="radio" name="s4__st" data-k="s4__st" value="pass"> pass</label>
+    <label><input type="radio" name="s4__st" data-k="s4__st" value="problem"> hit a problem</label>
+    <label><input type="radio" name="s4__st" data-k="s4__st" value="skip"> skipped</label></div>
+  <textarea data-k="s4__notes" placeholder="counts printed; what --gpu did"></textarea></div>
+
+<div class="step" data-step="s5"><div class="sh">
+  <input type="checkbox" data-k="s5__done"><div class="n">5</div>
+  <div class="t"><code>_search_semantic</code> with the over-fetch filter</div></div>
+  <p>Ask FAISS for <code>k * 5</code>, drop what fails the filter, take <code>k</code>. Then the
+  narrow-filter test &mdash; the case <code>k * 5</code> gets wrong. It must <strong>fail
+  loudly</strong>, not quietly return three hits for <code>k=5</code>.</p>
+  <p class="v"><b>Check while here:</b> <code>store.py:258</code> clamps <code>k</code> to 1..50; an
+  over-fetch for <code>k=11</code> wants 55. <strong>Do not raise the public ceiling to fix an
+  internal problem</strong> &mdash; item 7 in <code>CODE-IMPROVEMENTS.md</code>.</p>
+  <p class="v"><b>Verify:</b> a narrow filter still returns <code>k</code> results where <code>k</code> exist.</p>
+  <p class="v"><b>Done 1 Jan 2027, differently:</b> <code>search_semantic</code> ranks every chunk and then
+  filters, so a narrow filter cannot come back short. Full suite 451 passed; 2.4 ms a search on a copy of
+  the real index. The server still searches by keyword.</p>
+  <p class="v" style="border-left-color:#b45309"><b>Then:</b> <code>/code-review</code> &mdash;
+  <strong>enforced by the gate</strong>, not optional.</p>
+  <div class="radios">
+    <label><input type="radio" name="s5__st" data-k="s5__st" value="pass"> pass</label>
+    <label><input type="radio" name="s5__st" data-k="s5__st" value="problem"> hit a problem</label>
+    <label><input type="radio" name="s5__st" data-k="s5__st" value="skip"> skipped</label></div>
+  <textarea data-k="s5__notes" placeholder="did a narrow filter under-return?"></textarea></div>
+
+<div class="step" data-step="s6"><div class="sh">
+  <input type="checkbox" data-k="s6__done"><div class="n">6</div>
+  <div class="t"><code>_fuse</code> &mdash; reciprocal-rank fusion</div></div>
+  <p><code>score = &Sigma; 1/(60 + rank)</code> across the two lists. Comment the 60 with its
+  reason, the way <code>NativeHAActiveCountWrong</code> records why its window is 60&nbsp;s.</p>
+  <p><strong>RRF needs no score calibration</strong>, which is exactly why it suits fusing bm25 with
+  cosine &mdash; the two are not on a comparable scale, and normalising them against each other
+  would invent a relationship that does not exist.</p>
+  <p class="v"><b>Verify:</b> a query each mode wins alone still ranks the right source top after fusion.</p>
+  <p class="v"><b>Done 1 Jan 2027:</b> <code>mode=&quot;hybrid&quot;</code> in <code>Store.search</code>.</p>
+  <p class="v" style="border-left-color:#b45309"><b>Then:</b> <code>/code-review</code> &mdash;
+  <strong>enforced by the gate</strong>, not optional.</p>
+  <div class="radios">
+    <label><input type="radio" name="s6__st" data-k="s6__st" value="pass"> pass</label>
+    <label><input type="radio" name="s6__st" data-k="s6__st" value="problem"> hit a problem</label>
+    <label><input type="radio" name="s6__st" data-k="s6__st" value="skip"> skipped</label></div>
+  <textarea data-k="s6__notes" placeholder="fusion behaviour"></textarea></div>
+
+<div class="step" data-step="s7"><div class="sh">
+  <input type="checkbox" data-k="s7__done"><div class="n">7</div>
+  <div class="t">Re-run the harness across all three modes</div></div>
+  <p><strong>Same query set, same <code>k</code>, same script.</strong> Append beside the
+  baseline in <code>docs/RETRIEVAL-COMPARISON.md</code>.</p>
+  <p><strong>Recorded prediction, so it can be wrong:</strong> semantic recovers
+  <code>chunk-or-and</code> and <code>nsp-emerging</code>, and <em>loses</em>
+  <code>reg-interpreter</code>, which turns on the exact token <code>python</code>.
+  <strong>If semantic wins everything, suspect the query set, not the model.</strong></p>
+  <p class="v"><b>Read with care:</b> <code>fts_query()</code> joins tokens with <code>OR</code>, so
+  bm25 is recall-heavy. Some of what looks like a semantic win may be OR behaviour.</p>
+  <p class="v"><b>Verify:</b> three modes, one table, identical queries and <code>k</code>.</p>
+  <p class="v"><b>Done 1 Jan 2027:</b> semantic and hybrid tie at 14/15, MRR 0.933, against lexical 13/15 and 0.689. Hybrid is never worse than lexical on any question. Semantic lost <code>reg-no-client</code>, not the one predicted.</p>
+  <p class="v" style="border-left-color:#b45309"><b>Then:</b> <code>/code-review</code> &mdash;
+  <strong>enforced by the gate</strong>, not optional.</p>
+  <div class="radios">
+    <label><input type="radio" name="s7__st" data-k="s7__st" value="pass"> pass</label>
+    <label><input type="radio" name="s7__st" data-k="s7__st" value="problem"> hit a problem</label>
+    <label><input type="radio" name="s7__st" data-k="s7__st" value="skip"> skipped</label></div>
+  <textarea data-k="s7__notes" placeholder="per-mode ranks; which queries each mode won"></textarea></div>
+
+<div class="step" data-step="s8"><div class="sh">
+  <input type="checkbox" data-k="s8__done"><div class="n">8</div>
+  <div class="t">Flip the default to <code>hybrid</code> &mdash; only if step 7 supports it</div></div>
+  <p>If it does not, <strong>say so in the doc and leave the default alone.</strong> A regression
+  that ships silently is worse than a phase that ends honestly at <code>lexical</code>.</p>
+  <p class="v"><b>Verify:</b> the default matches what the comparison actually showed.</p>
+  <p class="v"><b>Done 1 Jan 2027:</b> the server uses <code>hybrid</code>. The model loads once, in the
+  background; until it is ready, search is by words and every result says so. <code>KB_MCP_SEARCH=lexical</code>
+  turns it off. Full suite 498 passed, and a real-server test.</p>
+  <p class="v" style="border-left-color:#b45309"><b>Then:</b> <code>/code-review</code> &mdash;
+  <strong>enforced by the gate</strong>, not optional.</p>
+  <div class="radios">
+    <label><input type="radio" name="s8__st" data-k="s8__st" value="pass"> pass</label>
+    <label><input type="radio" name="s8__st" data-k="s8__st" value="problem"> hit a problem</label>
+    <label><input type="radio" name="s8__st" data-k="s8__st" value="skip"> skipped</label></div>
+  <textarea data-k="s8__notes" placeholder="flipped or not, and why"></textarea></div>
+
+<div class="step" data-step="s9"><div class="sh">
+  <input type="checkbox" data-k="s9__done"><div class="n">9</div>
+  <div class="t">Device parity check &mdash; written, marked <code>BLOCKED</code></div></div>
+  <p>Asserts <strong>identical retrieved ids in identical order</strong> across CPU and GPU.
+  <strong>Not float equality</strong> &mdash; fp16 differs by design. A ranking difference means
+  fp16 is costing recall and the GPU path needs fp32.</p>
+  <p class="v"><b>Blocked by choice:</b> running it needs <code>torch</code> reinstalled from the
+  CUDA index. A.J. chose not to spend a work day on a multi-GB install, so the test is written and
+  marked, not run.</p>
+  <p class="v"><b>Verify:</b> when unblocked: same ids, same order, both devices, plus both wall-clock numbers.</p>
+  <p class="v" style="border-left-color:#b45309"><b>Then:</b> <code>/code-review</code> &mdash;
+  <strong>enforced by the gate</strong>, not optional.</p>
+  <div class="radios">
+    <label><input type="radio" name="s9__st" data-k="s9__st" value="pass"> pass</label>
+    <label><input type="radio" name="s9__st" data-k="s9__st" value="problem"> hit a problem</label>
+    <label><input type="radio" name="s9__st" data-k="s9__st" value="skip"> skipped</label></div>
+  <textarea data-k="s9__notes" placeholder="left blocked, or run?"></textarea></div>
+
+<div class="step" data-step="s10"><div class="sh">
+  <input type="checkbox" data-k="s10__done" checked><div class="n">10</div>
+  <div class="t">&#10003; DONE (folded into step 1) &mdash; the one-sided minimum in
+  <code>chunking.py</code></div></div>
+  <div class="warnbox"><strong>This step's own plan was wrong, and the fix is not a merge.</strong>
+  Mirroring the trailing merge would hit the same <code>target</code> cap &mdash; but only
+  <em>sometimes</em>. Measured on <code>"28"</code> plus one long paragraph: with 5-character words
+  the merged span is <strong>803 vs 800</strong> and is refused; with 9-character words it is
+  <strong>796 vs 800</strong> and <strong>succeeds</strong>. So a mirror would repair some runts and
+  <strong>silently miss others</strong>. An earlier note here claimed it "cannot be mirrored" and
+  cited 804-vs-800 as proof &mdash; that figure was an artifact of the fixture's word length.</div>
+  <p><strong>What shipped:</strong> a chunk is dropped only when it is sub-floor (25 characters, on
+  <em>stripped</em> length) <strong>and contains no letter</strong>. Dropping moves no other span, so
+  <strong>every surviving chunk id is byte-identical</strong>. Exactly two chunks qualify on the real
+  corpus, both all-digit folios.</p>
+  <div class="warnbox"><strong>The first version of this fix was deleting real headings, and a third
+  review caught it.</strong> The filter had been "drop it if it <em>leads</em>, or if
+  <code>overlap</code> <em>covers</em> it", resting on the claim that the loss is one character of a
+  page number. <strong>Both halves were false</strong> &mdash; overlap clamps a successor's start to
+  <code>previous_start + 1</code> and snaps it to a word boundary, so a leading drop costs a
+  <strong>word</strong>, and <code>overlap &gt; 0</code> does not prove coverage:
+  <code>"Recovery Point Objective"</code> lost <strong>Recovery</strong>, and a long paragraph before
+  an <code>"Appendix B"</code> heading deleted <strong>Appendix</strong> outright.
+  <p style="margin:.4rem 0 0">Character-class survey of the six chunks it had dropped from the real
+  corpus: <strong>four were alphabetic headings</strong> of one or two words. Only the two folios
+  should ever have gone. The "25 sits in a gap of 24..27" margin was measuring the boundary between a
+  folio and a <em>heading</em>.</p></div>
+  <p class="v"><b>Two further guards:</b> never the only chunk of a document; and
+  <code>protect_last=False</code> per page, because a per-call guard let a folio-only page keep its
+  2-character chunk <strong>silently</strong>. A roman folio (<code>iv.</code>) survives by design.</p>
+  <p class="v"><b>Then:</b> update every <code>553</code> figure in the docs, since the count
+  changes.</p>
+  <p class="v"><b>Verify:</b> no leading chunk below <code>minimum</code> survives; the harness delta is recorded.</p>
+  <p class="v" style="border-left-color:#b45309"><b>Then:</b> <code>/code-review</code> &mdash;
+  <strong>enforced by the gate</strong>, not optional.</p>
+  <div class="radios">
+    <label><input type="radio" name="s10__st" data-k="s10__st" value="pass"> pass</label>
+    <label><input type="radio" name="s10__st" data-k="s10__st" value="problem"> hit a problem</label>
+    <label><input type="radio" name="s10__st" data-k="s10__st" value="skip"> skipped</label></div>
+  <textarea data-k="s10__notes" placeholder="new chunk count; did any rank change?"></textarea></div>
+
+<h2>Running list of code improvements</h2>
+<div class="card">
+<p><code>docs/CODE-IMPROVEMENTS.md</code> &mdash; opened 1 Jan 2027, at A.J.'s request.</p>
+<p>Anything a review turns up that is <strong>real but not this step's job</strong> goes there with
+file, line, what breaks, and <strong>the input that breaks it</strong>. An entry that cannot name an
+input that breaks is a style note, and style notes do not belong there.</p>
+<p><strong>It does not arrive pre-populated from Phases 0&ndash;3.</strong> Those findings were fixed
+rather than recorded &mdash; which is precisely why the file now exists. An earlier draft of this page
+claimed otherwise; the claim was wrong and was removed.</p>
+<p>What it does carry, from looking on 1 Jan 2027 rather than remembering:</p>
+<ul>
+<li><strong>Repo gaps:</strong> no CI (<code>.github/</code> exists with no <code>workflows/</code>,
+ six test files nothing runs), no <code>.mcp.json</code>, no GitHub topics.</li>
+<li><strong>Deliberate trade-offs, recorded so a future review does not &ldquo;fix&rdquo; them:</strong>
+ <code>IndexFlatIP</code> over IVF/HNSW; over-fetch <code>k * 5</code> over <code>IDSelector</code>;
+ CPU-only torch with the GPU behind a flag.</li>
+<li><strong>Two items found by measuring instead of assuming:</strong> chunk truncation (3 of 553 are
+ over the 256-token limit; an earlier check by characters missed them) &mdash; and <strong>two chunks that are
+ 2 characters long</strong> and will be embedded as though they meant something.</li>
+<li><strong>One to check while writing step 5:</strong> the <code>k</code> clamp at
+ <code>store.py:258</code>.</li>
+</ul>
+</div>
+
+<textarea data-k="overall__notes" placeholder="Overall comments on this plan - what to change before Friday"
+          style="min-height:5rem"></textarea>
+
+</div>
+
+<div class="bar">
+  <button class="pri" id="save">Save to file</button>
+  <button id="load">Load</button>
+  <button id="clear">Clear</button>
+  <input type="file" id="file" accept="application/json" style="display:none">
+  <span class="st" id="status"></span>
+  <span class="prog" id="prog"></span>
+</div>
+
+<script>
+(function(){
+  "use strict";
+  var TOTAL = 10;
+  var KEY = "kb-mcp-phase4-plan";
+  var fields = Array.prototype.slice.call(document.querySelectorAll("[data-k]"));
+  var statusEl = document.getElementById("status");
+  var progEl = document.getElementById("prog");
+  var dotsEl = document.getElementById("dots");
+
+  for (var i = 1; i <= TOTAL; i++) {
+    var d = document.createElement("div");
+    d.className = "dot"; d.setAttribute("data-dot", "s" + i);
+    d.title = "step " + i;
+    dotsEl.appendChild(d);
+  }
+
+  function store(){ try { return window.localStorage; } catch(e){ return null; } }
+
+  function collect(){
+    var out = {};
+    fields.forEach(function(f){
+      var k = f.dataset.k;
+      if (f.type === "checkbox") { if (f.checked) out[k] = true; }
+      else if (f.type === "radio") { if (f.checked) out[k] = f.value; }
+      else if (f.value !== "") out[k] = f.value;
+    });
+    return out;
+  }
+
+  function apply(d){
+    fields.forEach(function(f){
+      var v = d[f.dataset.k];
+      if (f.type === "checkbox") f.checked = v === true;
+      else if (f.type === "radio") f.checked = (v === f.value);
+      else f.value = (v === undefined ? "" : v);
+    });
+    refresh();
+  }
+
+  function refresh(){
+    var done = 0;
+    document.querySelectorAll(".step").forEach(function(sec){
+      var id = sec.dataset.step;
+      var cb = sec.querySelector('[data-k="' + id + '__done"]');
+      if (cb && cb.checked) { done++; sec.classList.add("done"); }
+      else sec.classList.remove("done");
+      var dot = document.querySelector('[data-dot="' + id + '"]');
+      if (dot) dot.className = "dot" + (cb && cb.checked ? " on" : "");
+    });
+    progEl.textContent = done + " of " + TOTAL + " done";
+  }
+
+  function autosave(){
+    var s = store();
+    if (s) { try { s.setItem(KEY, JSON.stringify(collect())); } catch(e){} }
+  }
+
+  fields.forEach(function(f){
+    f.addEventListener("change", function(){ autosave(); refresh(); });
+    if (f.tagName === "TEXTAREA") f.addEventListener("input", autosave);
+  });
+
+  var s0 = store();
+  if (s0) {
+    var raw = null;
+    try { raw = s0.getItem(KEY); } catch(e){}
+    if (raw) { try { apply(JSON.parse(raw)); statusEl.textContent = "restored from this browser"; }
+               catch(e){ refresh(); } }
+    else refresh();
+  } else refresh();
+
+  function download(name, text){
+    var b = new Blob([text], {type: "application/json"});
+    var u = URL.createObjectURL(b);
+    var a = document.createElement("a");
+    a.href = u; a.download = name;
+    document.body.appendChild(a); a.click(); document.body.removeChild(a);
+    setTimeout(function(){ URL.revokeObjectURL(u); }, 1000);
+  }
+
+  function stamp(){
+    var d = new Date(), p = function(x){ return (x < 10 ? "0" : "") + x; };
+    return d.getFullYear() + p(d.getMonth()+1) + p(d.getDate()) + "-" +
+           p(d.getHours()) + p(d.getMinutes());
+  }
+
+  document.getElementById("save").addEventListener("click", function(){
+    autosave();
+    download("kb-mcp-phase4-" + stamp() + ".json",
+      JSON.stringify({tool: "kb-mcp docs/PHASE-4-SEMANTIC.html",
+                      saved: new Date().toISOString(), data: collect()}, null, 2));
+    statusEl.textContent = "saved to file " + new Date().toLocaleTimeString();
+  });
+
+  var file = document.getElementById("file");
+  document.getElementById("load").addEventListener("click", function(){ file.click(); });
+  file.addEventListener("change", function(){
+    var f = file.files && file.files[0];
+    if (!f) return;
+    var r = new FileReader();
+    r.onload = function(){
+      try { var o = JSON.parse(r.result); apply(o.data || o); autosave();
+            statusEl.textContent = "loaded " + f.name; }
+      catch(e){ statusEl.textContent = "could not read that file: " + e.message; }
+    };
+    r.readAsText(f); file.value = "";
+  });
+
+  document.getElementById("clear").addEventListener("click", function(){
+    if (!window.confirm("Clear every tick and every note on this plan?")) return;
+    apply({});
+    var s = store(); if (s) { try { s.removeItem(KEY); } catch(e){} }
+    statusEl.textContent = "cleared";
+  });
+
+  document.querySelectorAll("pre .copy").forEach(function(btn){
+    btn.addEventListener("click", function(){
+      var code = btn.parentNode.querySelector("code");
+      var txt = code ? code.textContent : "";
+      if (navigator.clipboard) {
+        navigator.clipboard.writeText(txt).then(function(){
+          btn.textContent = "copied"; setTimeout(function(){ btn.textContent = "copy"; }, 1200);
+        });
+      }
+    });
+  });
+})();
+</script>
+</body>
+</html>

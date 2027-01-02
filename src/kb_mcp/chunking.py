@@ -43,7 +43,7 @@ Known limitation, stated rather than hidden: sentence splitting is regex-based
 and will mis-split on abbreviations such as "Dr." or "e.g.". For retrieval this
 costs very little — a chunk boundary one sentence early is not a wrong answer —
 and the alternative is a sentence-segmentation dependency this project does not
-need. See docs/CHUNKING.md.
+need. See docs/corpus/CHUNKING.md.
 """
 
 from __future__ import annotations
@@ -51,7 +51,7 @@ from __future__ import annotations
 import hashlib
 import re
 from dataclasses import dataclass, asdict
-from typing import Iterator
+from typing import Callable, Iterator
 
 __all__ = [
     "Chunk",
@@ -60,11 +60,56 @@ __all__ = [
     "DEFAULT_TARGET",
     "DEFAULT_OVERLAP",
     "DEFAULT_MIN",
+    "DEFAULT_FLOOR",
 ]
 
 DEFAULT_TARGET = 800
 DEFAULT_OVERLAP = 150
 DEFAULT_MIN = 120
+
+# Below this many characters a chunk carries no retrievable meaning, and is
+# dropped rather than indexed. Added 1 Jan 2027 after two 2-character chunks
+# (both page numbers) reached the index and would have become unit vectors
+# competing on cosine similarity against real content.
+#
+# Why 25, honestly. Two earlier versions of this comment justified the constant
+# from a measured distribution, and BOTH described a rule the code no longer
+# runs. The first quoted raw length where the floor compares stripped length.
+# The second quoted `dropped: 2, 2, 10, 15, 24, 24` against `shortest
+# survivor: 27` and called 25 "a gap of 24..27, three characters of margin" --
+# but four of those six drops contain letters and are now kept unconditionally,
+# so that margin was measured between a folio and a HEADING, which is not the
+# boundary this constant sits on.
+#
+# Measured against the rule actually shipped (sub-floor AND page-number-shaped
+# AND leading), over all 98 pages of the three PDFs in `corpus/`, 1 Jan 2027:
+#
+#   floor:   3   10   25   50  100  119  121
+#   drops:   2    2    2    2    2    2    2      <- always the same two
+#   lengths: both 2 chars, pages 28 and 30, both offset 0
+#
+# So on this corpus the constant discriminates NOTHING: every value from 3 to
+# past DEFAULT_MIN removes exactly the two page-number folios and nothing else.
+# There is no empirical margin to tune, and a comment claiming one invites a
+# future reader to "retune" against noise.
+#
+# 25 is therefore a judgement about what a page number can look like, not a
+# threshold the data chose: it clears decorated folios ("-- 12 --", "[ 7 ]") while
+# staying far below any plausible line of content. It is NOT DEFAULT_MIN (120)
+# because the floor DELETES where `minimum` MERGES; deletion wants the most
+# conservative bound that still does the job, and the measurement above shows
+# 25 does the whole job.
+DEFAULT_FLOOR = 25
+
+# What a page number looks like: one to three digits, either bare or decorated on
+# BOTH sides ("- 12 -", "[7]", "(3)"). Everything else is kept, because keeping a
+# page number costs a little noise and deleting content loses it. Kept on purpose:
+# four digits (a year or an MQ reason code is likelier than a page past 999), and
+# "12 / 340", which cannot be told from a date or a fraction.
+_RULE = r"[\-\u2013\u2014|\u2022\u00b7]+"
+_FOLIO = re.compile(
+    rf"\d{{1,3}}|{_RULE}\s*\d{{1,3}}\s*{_RULE}|\[\s*\d{{1,3}}\s*\]|\(\s*\d{{1,3}}\s*\)"
+)
 
 # A paragraph break: a newline, optional whitespace, then another newline.
 _PARA_BREAK = re.compile(r"\n[ \t]*\n")
@@ -190,8 +235,11 @@ def chunk_document(
     target: int = DEFAULT_TARGET,
     overlap: int = DEFAULT_OVERLAP,
     minimum: int = DEFAULT_MIN,
+    floor: int = DEFAULT_FLOOR,
     normalised: bool = False,
     start_ordinal: int = 0,
+    protect_last: bool = True,
+    on_drop: Callable[[int | None, int, int], None] | None = None,
 ) -> list[Chunk]:
     """Chunk one document (or one page of one) into overlapping spans.
 
@@ -203,11 +251,60 @@ def chunk_document(
     predecessor rather than left as a fragment -- but only when the merged span
     still fits inside ``target``. No chunk ever exceeds ``target``; that
     guarantee takes precedence over tidying up a short tail.
+
+    **Mirroring that merge forward is not a reliable fix for a runt at the HEAD
+    of a page** -- a page number, typically. The greedy grouper below already
+    attempts a forward merge and abandons it when
+    ``p_end - current[0] > target``, so whether a mirror would succeed depends
+    on where the successor's boundary happens to fall. Both outcomes are real,
+    measured 1 Jan 2027 on "28" followed by one long paragraph:
+
+    - 5-character words (the real corpus): merged span **803** vs target 800,
+      so the mirror is **refused**.
+    - 9-character words: merged span **796** vs target 800, so the mirror
+      **succeeds**.
+
+    A mirrored merge would therefore fix some runts and silently miss others,
+    with nothing in the output telling the two apart. **That unreliability is
+    the argument for the floor** -- an earlier version of this docstring claimed
+    the merge "cannot be mirrored", and the second case disproves it.
+
+    So a chunk is **dropped** when its stripped text is shorter than ``floor``
+    **and looks like a page number** (:data:`_FOLIO`) **and comes first**.
+
+    **Matching the shape is the safety argument, and nothing weaker works.** An
+    earlier version dropped any sub-floor chunk that led or that ``overlap``
+    appeared to cover, on the reasoning that the loss was "one character of a
+    page number". Both halves were false, because step 3 clamps a successor's
+    start to ``previous_start + 1`` and then snaps it to a word boundary:
+
+    - ``"Recovery Point Objective"`` before a long paragraph lost the whole word
+      ``"Recovery"`` from the index.
+    - A long paragraph before a short ``"Appendix B"`` heading deleted
+      ``"Appendix"`` outright, at the shipped defaults.
+
+    Of the six chunks the first version dropped from the real corpus, **four
+    were alphabetic headings of one or two words.** The next version dropped
+    anything without a letter, which deleted dates such as ``2027-01-01``. The
+    invariant now is one sentence: **only a page number is ever dropped.**
+
+    ``protect_last`` keeps the only surviving chunk of a call even when it is
+    sub-floor. **Pass ``False`` when chunking one page of a larger document**:
+    the unit this protects is the *document*, and a page holding nothing but its
+    folio is exactly what the floor exists to drop.
+
+    ``on_drop(page, char_start, length)`` is called for every drop -- never the
+    text, which may be licensed, and ``page`` is ``None`` for an unpaginated
+    document. Pass it to make the drops auditable; this module prints nothing.
     """
     if target <= 0:
         raise ValueError("target must be positive")
     if not 0 <= overlap < target:
         raise ValueError("overlap must be >= 0 and < target")
+    if floor < 0:
+        raise ValueError("floor must be >= 0")
+    if floor >= target:
+        raise ValueError("floor must be < target, or every chunk is a runt")
 
     body = text if normalised else normalise(text)
     if not body.strip():
@@ -248,15 +345,103 @@ def chunk_document(
                 grouped[-2:] = [(prev_start, last_end)]
 
     # 3. Apply backward overlap, snapped forward off word boundaries.
-    chunks: list[Chunk] = []
+    spans: list[tuple[int, int, int, str]] = []
     for index, (start, end) in enumerate(grouped):
         if index > 0 and overlap:
             previous_start = grouped[index - 1][0]
             wanted = max(previous_start + 1, start - overlap)
             start = _snap_forward(body, wanted, start) if wanted < start else start
         piece = body[start:end]
-        if not piece.strip():
-            continue
+        if piece.strip():
+            spans.append((len(spans), start, end, piece))
+
+    # 4. Drop sub-floor runts.
+    #
+    #    `protect_last` keeps the only survivor, so a short *document* is never
+    #    reduced to nothing. It MUST be False for one page of a paginated
+    #    document: reviewed 1 Jan 2027, where a per-call guard let
+    #    chunk_document("28", page=7) return the very 2-character folio the
+    #    floor exists to remove -- and silently, because on_drop was never
+    #    reached. When the guard DOES fire nothing is reported, which is
+    #    correct: nothing was dropped. A protected chunk is visible as a
+    #    one-chunk document in ingest's own per-document counts.
+    #    A chunk is dropped only when it is sub-floor AND SHAPED LIKE A PAGE
+    #    NUMBER.
+    #
+    #    That shape is the whole safety argument, and it replaced a
+    #    position/overlap test that was wrong in both directions (reviewed
+    #    1 Jan 2027, third pass):
+    #
+    #      * Dropping a LEADING runt does not cost "one character", as an
+    #        earlier docstring claimed. The successor's start is clamped to
+    #        `previous_start + 1` and then snapped to a word boundary, so
+    #        "Recovery Point Objective" + a long paragraph lost the whole word
+    #        "Recovery" from the index.
+    #      * `overlap > 0` does NOT prove the successor covers an interior
+    #        runt, because of that same clamp. A long paragraph followed by a
+    #        short heading deleted "Appendix B" outright at shipped defaults.
+    #
+    #    And it was not hypothetical: of the six chunks this floor dropped from
+    #    the real corpus, FOUR were alphabetic headings of one or two words.
+    #    Only the two all-digit folios should ever have gone.
+    #
+    #    So a drop now needs THREE things to be true at once, and the
+    #    invariant is simple enough to state and to test:
+    #
+    #      1. sub-floor             -- shorter than `floor`, stripped
+    #      2. matches _FOLIO        -- so a drop can only ever cost one to
+    #                                  three digits and their decoration
+    #      3. FIRST span of the call -- which is where, and only where, the
+    #                                  defect was
+    #
+    #    Condition 3 was added on the fourth review pass, 1 Jan 2027, after a
+    #    measured content loss the letter test alone did not prevent:
+    #
+    #      (''word ''*161) + "2059" + (''alpha ''*200)
+    #
+    #    At `overlap=0` -- permitted by the validation above and reachable as
+    #    `ingest --overlap 0` -- the chunk "2059" was deleted outright and
+    #    appeared in no other chunk; at `overlap=150` it survived. A corpus
+    #    carrying numeric reason codes or one-cell table rows would lose them
+    #    silently, and which way it went depended on a flag nobody connects to
+    #    chunk contents.
+    #
+    #    A TRAILING folio is usually absorbed by the backward merge in step 2,
+    #    but not always: that merge is refused when the result would exceed
+    #    `target`. Overlap then gives the tail some preceding text, so at the
+    #    default it is not a bare number either. At `overlap=0` it is: 799
+    #    characters followed by "12" emits "12" as its own chunk (fifth pass,
+    #    1 Jan 2027; this comment used to say that could not happen).
+    #
+    #    That chunk is KEPT on purpose. A number ending a page may be content,
+    #    such as the last cell of a table, and losing content is worse than
+    #    indexing noise. Measured on the three corpus PDFs at overlap 150 and 0: no letterless
+    #    sub-floor chunk survives in any of them, so the cost today is nil.
+    def droppable(sp: tuple[int, int, int, str]) -> bool:
+        index, _start, _end, piece = sp
+        if index != 0:
+            return False
+        stripped = piece.strip()
+        return len(stripped) < floor and _FOLIO.fullmatch(stripped) is not None
+
+    keep = [sp for sp in spans if not droppable(sp)]
+    dropped = [sp for sp in spans if droppable(sp)]
+    if not keep and protect_last and spans:
+        # Restore ONE span, not every span. Under conditions 1-3 above only
+        # the leading span is ever droppable, so `keep` can be empty only for
+        # a one-span document and `spans[:1]` is already all of it -- but the
+        # earlier `keep = spans` said something much stronger than its own
+        # name, and with a hand-tuned floor below target it kept every runt
+        # and reported none of them (reviewed 1 Jan 2027, fourth pass:
+        # floor=700, target=800 kept chunks of 500 and 650 characters
+        # silently). Written this way the guard cannot outgrow its name.
+        keep, dropped = spans[:1], spans[1:]
+    if on_drop is not None:
+        for _index, start, _end, piece in dropped:
+            on_drop(page, start, len(piece.strip()))
+
+    chunks: list[Chunk] = []
+    for _index, start, end, piece in keep:
         chunks.append(
             Chunk(
                 chunk_id=_make_id(source_id, start, end, piece),

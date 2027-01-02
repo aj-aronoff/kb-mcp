@@ -50,6 +50,11 @@ python -m venv .venv
 # Build an index from the shipped corpus (this project's own docs)
 .venv/bin/python -m kb_mcp.ingest --corpus public-demo
 
+# Optional, after the semantic install below: vectors for searching by meaning.
+# The server then searches by words and meaning together. The model loads in the
+# background; KB_MCP_SEARCH=lexical turns it off.
+.venv/bin/python -m kb_mcp.ingest --embed
+
 # Serve it over stdio
 .venv/bin/python -m kb_mcp.server
 ```
@@ -58,7 +63,17 @@ Register with Claude Code at project scope:
 
 ```bash
 claude mcp add kb-mcp -s project -- \
-  /mnt/c/users/ajaro/claude/resume/MCP-server/.venv/bin/python -m kb_mcp.server
+  /path/to/kb-mcp/.venv/bin/python -m kb_mcp.server
+```
+
+Semantic search is being built and is not wired into the server yet. Its
+packages are separate because they are large. Install the CPU build of torch
+first, or pip fetches several GB of GPU libraries:
+
+```bash
+.venv/bin/pip install torch --index-url https://download.pytorch.org/whl/cpu
+.venv/bin/pip install -e '.[semantic]'
+.venv/bin/python -m pytest -m model    # tests against the real model; about 2 minutes
 ```
 
 The index location can be overridden with `KB_MCP_DB`, which is how the tests
@@ -66,8 +81,10 @@ point the server at a temporary index.
 
 ## The two corpora
 
-**`public-demo`** points at this repository's `docs/` directory — the project's
-own documentation, written by its author and committed. A fresh clone can build
+**`public-demo`** points at this repository's `docs/corpus/` directory — the
+project's own documentation, written by its author and committed. It is
+deliberately **not** rooted at `docs/`: working notes live there, and a corpus
+rooted one level up swallows them (see `CLAUDE.md` §1). A fresh clone can build
 an index and query it immediately, with no third-party material involved. The
 server answers questions about its own design.
 
@@ -75,7 +92,7 @@ server answers questions about its own design.
 indexing but **not** for redistribution. The directory is gitignored and will be
 absent from any clone. `.gitignore` was committed *before* any corpus file was
 copied in, so no commit in this repository's history ever had a corpus file
-stageable. Read [`docs/LICENCE-ANALYSIS.md`](docs/LICENCE-ANALYSIS.md) — the
+stageable. Read [`docs/corpus/LICENCE-ANALYSIS.md`](docs/corpus/LICENCE-ANALYSIS.md) — the
 permission is quoted, its three limits are named, and one document's terms are
 recorded as unestablished rather than assumed.
 
@@ -83,7 +100,7 @@ Ingestion prints counts and filenames only, never passages.
 
 ## Design notes
 
-[`docs/CHUNKING.md`](docs/CHUNKING.md) covers the chunking strategy, the offset
+[`docs/corpus/CHUNKING.md`](docs/corpus/CHUNKING.md) covers the chunking strategy, the offset
 invariant the whole system rests on, the size guarantee, the two bugs the tests
 caught, and why retrieval uses `OR` rather than `AND`.
 
@@ -135,6 +152,6 @@ offer those users the corresponding source under the same licence.
 **The corpus is not covered by this licence and is not in this repository.** The
 code is the author's; the documents it indexes are not. `corpus/private/`, the
 built index and any extracted text are gitignored and have never been committed.
-See [`docs/LICENCE-ANALYSIS.md`](docs/LICENCE-ANALYSIS.md) for the terms each
+See [`docs/corpus/LICENCE-ANALYSIS.md`](docs/corpus/LICENCE-ANALYSIS.md) for the terms each
 source document carries and why the private corpus is indexed locally but never
 redistributed.
