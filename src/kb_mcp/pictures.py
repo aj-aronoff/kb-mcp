@@ -19,9 +19,6 @@ import re
 from pathlib import Path
 
 _CONTROL = re.compile(r"[\x00-\x1f\x7f]+")
-# The shape and number of pictures is up to the publisher. This only stops a damaged
-# file, whose parts can contain each other, from running for ever.
-_MOST_PARTS = 200_000
 
 
 def picture_descriptions(path: Path) -> list[tuple[int, str]]:
@@ -45,10 +42,15 @@ def picture_descriptions(path: Path) -> list[tuple[int, str]]:
 
     found: dict[str, int] = {}
     waiting = [(root.get("/K"), None)]
-    for _ in range(_MOST_PARTS):
-        if not waiting:
-            break
+    # Each part of the file is read once. In a damaged or hostile PDF, parts can contain
+    # each other, and the list of parts still to read would grow without end.
+    seen = set()
+    while waiting:
         part, page = waiting.pop()
+        if hasattr(part, "idnum"):  # a reference to something elsewhere in the PDF
+            if (part.idnum, part.generation) in seen:
+                continue
+            seen.add((part.idnum, part.generation))
         part = _resolved(part)
         if isinstance(part, list):
             waiting.extend((item, page) for item in reversed(part))
