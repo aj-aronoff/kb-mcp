@@ -31,6 +31,25 @@ instruction not to answer from general knowledge — so a client that ignores th
 prompt still cannot mistake "no evidence" for "answer freely". A rule in a prompt
 is a request; a rule in code is a rule.
 
+## Common words are not evidence
+
+Keyword search joins the words of a question with `OR`, so one shared word is enough
+to match. That used to include words like "the" and "how", and almost any English
+question found something. Now a chunk must share at least one word that is **not**
+very common. Every word still counts towards the order of the results.
+
+Measured on the author's index of 553 chunks:
+
+| | before | after |
+|---|---|---|
+| questions the documents do not cover, correctly finding nothing | 0 of 25 | 8 of 25 |
+| 15 fixed questions, keyword search | 13 answered, MRR 0.689 | the same |
+
+The other 17 still share an ordinary word, such as "time", with some chunk, so a
+result is a passage to check and not proof that the question is covered. The list of
+common words is the Snowball project's English one. One in capitals still counts, as
+in "What is the WHO?".
+
 ## What it exposes
 
 | Surface | Name | Purpose |
@@ -66,8 +85,8 @@ claude mcp add kb-mcp -s project -- \
   /path/to/kb-mcp/.venv/bin/python -m kb_mcp.server
 ```
 
-Semantic search is being built and is not wired into the server yet. Its
-packages are separate because they are large. Install the CPU build of torch
+The packages for searching by meaning are separate because they are large. Without
+them the server searches by words alone, and says so. Install the CPU build of torch
 first, or pip fetches several GB of GPU libraries:
 
 ```bash
