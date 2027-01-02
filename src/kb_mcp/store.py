@@ -9,7 +9,7 @@
 # Affero General Public License for more details, in LICENSE or at
 # <https://www.gnu.org/licenses/>.
 
-"""SQLite storage and full-text retrieval.
+"""SQLite storage, and search by words, by meaning, or by both.
 
 Schema
 ------
@@ -21,6 +21,14 @@ database — rather than assembling them at query time — is what makes a citat
 ``chunks`` holds the retrievable spans. ``chunks_fts`` is an FTS5 external-content
 index over ``chunks.text``; external content means the text is stored once, not
 twice, and the index refers back by rowid.
+
+Two more tables hold the vectors for searching by meaning. ``vectors.py`` owns them.
+
+Search modes
+------------
+``lexical`` matches words (FTS5 and bm25), ``semantic`` matches meaning (the vectors
+from ``vectors.py``), and ``hybrid`` fuses the two lists by rank. See ``Store.search``.
+The sections below are about ``lexical``.
 
 Ranking
 -------
@@ -42,18 +50,20 @@ punctuation. User text is therefore tokenised to word characters, each token
 quoted, and the tokens combined with ``OR``. OR rather than AND is a deliberate
 recall choice for a small corpus: bm25 already pushes documents matching more of
 the query to the top, so AND would mostly just discard usable answers. See
-``docs/CHUNKING.md``.
+``docs/corpus/CHUNKING.md``.
 """
 
 from __future__ import annotations
 
 import re
 import sqlite3
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Iterable, Sequence
 
 from .chunking import Chunk
+from .embed import DeviceProfile, Embedder
+from .vectors import VectorIndex, _one_moment
 
 __all__ = ["Store", "SearchHit", "fts_query"]
 
@@ -92,6 +102,30 @@ CREATE VIRTUAL TABLE IF NOT EXISTS chunks_fts USING fts5(
     tokenize='unicode61 remove_diacritics 2'
 );
 """
+
+
+# Ceiling on `k` in Store.search, which clamps silently. Public so a caller that
+# REPORTS k can refuse a larger value instead of mislabelling its output.
+MAX_K = 50
+
+# What Store.search accepts as `mode`.
+MODES = ("lexical", "semantic", "hybrid")
+
+# Reciprocal-rank fusion: a chunk scores 1 / (60 + rank) in each list it is in. The
+# 60 is the constant from the paper that introduced the method (Cormack, Clarke and
+# Buettcher, 2009). It makes places near the top close in value, so being in both
+# lists beats being first in one. It was not tuned on this corpus.
+RRF_CONSTANT = 60
+
+# `hybrid` ignores chunks less similar than this. Something is always nearest, even
+# to a question the corpus does not cover, and returning it would pass for evidence.
+# Measured 1 Jan 2027 on the real index: the best chunk for 15 off-topic questions
+# scored 0.13 to 0.295, and for 13 of the 15 test questions 0.329 or more. Keyword
+# search finds the other two. It belongs to this model; measure again for another.
+MIN_SIMILARITY = 0.30
+
+# Ceiling on `neighbours` in Store.get_chunk, each side. Also clamps.
+MAX_NEIGHBOURS = 5
 
 
 @dataclass(frozen=True, slots=True)
@@ -137,10 +171,31 @@ def fts_query(raw: str) -> str:
     return " OR ".join(f'"{token}"' for token in tokens)
 
 
-class Store:
-    """Read/write access to the index. Open once, reuse."""
+def _fuse(rankings: Sequence[Sequence[SearchHit]], k: int) -> list[SearchHit]:
+    """One ranking from several, by reciprocal-rank fusion. ``score`` is the sum.
 
-    def __init__(self, path: Path | str):
+    Uses places, not scores: bm25 and cosine similarity are on different scales.
+    Equal sums keep the order of the earlier ranking.
+    """
+    hits: dict[str, SearchHit] = {}
+    scores: dict[str, float] = {}
+    for ranking in rankings:
+        for rank, hit in enumerate(ranking, start=1):
+            hits.setdefault(hit.chunk_id, hit)
+            scores[hit.chunk_id] = scores.get(hit.chunk_id, 0.0) + 1 / (RRF_CONSTANT + rank)
+    best = sorted(scores, key=lambda chunk_id: -scores[chunk_id])[:k]
+    return [replace(hits[chunk_id], score=scores[chunk_id]) for chunk_id in best]
+
+
+class Store:
+    """Read/write access to the index. Open once, reuse.
+
+    ``embedder`` is only needed to search by meaning. Without one, the first such
+    search makes its own, which loads the model; pass one to share it.
+    """
+
+    def __init__(self, path: Path | str, *, embedder: Embedder | None = None):
+        self._embedder = embedder
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self._db = sqlite3.connect(str(self.path))
@@ -151,6 +206,7 @@ class Store:
     # ── lifecycle ────────────────────────────────────────────────────────────
 
     def close(self) -> None:
+        """Close the database."""
         self._db.close()
 
     def __enter__(self) -> "Store":
@@ -173,8 +229,13 @@ class Store:
         attribution: str,
         licence_note: str,
         distributable: bool,
-    ) -> None:
-        """Insert or replace a source, dropping any chunks it already had."""
+        chunks: Iterable[Chunk] = (),
+    ) -> int:
+        """Insert or replace a source and its chunks. Returns the chunk count.
+
+        One transaction: an interruption leaves the previous version whole
+        rather than a source row with no chunks.
+        """
         with self._db:
             self._delete_chunks_for(source_id)
             self._db.execute("DELETE FROM sources WHERE source_id = ?", (source_id,))
@@ -187,8 +248,10 @@ class Store:
                     attribution, licence_note, int(distributable),
                 ),
             )
+            return self._insert_chunks(chunks)
 
     def _delete_chunks_for(self, source_id: str) -> None:
+        """Remove a document's chunks and their FTS rows. The caller owns the transaction."""
         rows = self._db.execute(
             "SELECT id, text FROM chunks WHERE source_id = ?", (source_id,)
         ).fetchall()
@@ -202,24 +265,28 @@ class Store:
 
     def add_chunks(self, chunks: Iterable[Chunk]) -> int:
         """Insert chunks and mirror them into the FTS index. Returns the count."""
-        added = 0
         with self._db:
-            for chunk in chunks:
-                cursor = self._db.execute(
-                    "INSERT OR IGNORE INTO chunks"
-                    " (chunk_id, source_id, ordinal, page, char_start, char_end, text)"
-                    " VALUES (?,?,?,?,?,?,?)",
-                    (
-                        chunk.chunk_id, chunk.source_id, chunk.ordinal, chunk.page,
-                        chunk.char_start, chunk.char_end, chunk.text,
-                    ),
+            return self._insert_chunks(chunks)
+
+    def _insert_chunks(self, chunks: Iterable[Chunk]) -> int:
+        """The inserts alone. The caller owns the transaction."""
+        added = 0
+        for chunk in chunks:
+            cursor = self._db.execute(
+                "INSERT OR IGNORE INTO chunks"
+                " (chunk_id, source_id, ordinal, page, char_start, char_end, text)"
+                " VALUES (?,?,?,?,?,?,?)",
+                (
+                    chunk.chunk_id, chunk.source_id, chunk.ordinal, chunk.page,
+                    chunk.char_start, chunk.char_end, chunk.text,
+                ),
+            )
+            if cursor.rowcount:
+                self._db.execute(
+                    "INSERT INTO chunks_fts(rowid, text) VALUES (?, ?)",
+                    (cursor.lastrowid, chunk.text),
                 )
-                if cursor.rowcount:
-                    self._db.execute(
-                        "INSERT INTO chunks_fts(rowid, text) VALUES (?, ?)",
-                        (cursor.lastrowid, chunk.text),
-                    )
-                    added += 1
+                added += 1
         return added
 
     # ── reading ──────────────────────────────────────────────────────────────
@@ -231,8 +298,54 @@ class Store:
         k: int = 5,
         corpus: str | None = None,
         source_id: str | None = None,
+        mode: str = "lexical",
     ) -> list[SearchHit]:
-        """Full-text search, most relevant first. Empty query returns nothing."""
+        """The best ``k`` chunks for a question. An empty query returns nothing.
+
+        ``lexical`` matches words, ``semantic`` matches meaning, and ``hybrid``
+        fuses the two, leaving out chunks that are not close in meaning.
+
+        The last two raise VectorsUnavailable or EmbeddingUnavailable when they
+        cannot run. They never fall back to ``lexical``, which would pass one kind of
+        result off as another. A question the model cannot read matches nothing by
+        meaning, so ``hybrid`` then has only the keyword matches.
+
+        Scores are only comparable within one search.
+        """
+        if mode not in MODES:
+            raise ValueError(f"mode must be one of {', '.join(MODES)}, not {mode!r}")
+        k = max(1, min(int(k), MAX_K))
+        where = {"corpus": corpus, "source_id": source_id}
+        if mode == "lexical":
+            return self._search_lexical(query, k=k, **where)
+        if not (query or "").strip():
+            return []
+
+        if self._embedder is None:
+            self._embedder = Embedder(DeviceProfile.resolve())
+        if self._embedder.problems([query]):
+            vector = None  # nothing the model knows, such as one emoji
+            VectorIndex.load(self._db)  # still raise if there are no usable vectors
+        else:
+            vector = self._embedder.encode_query(query)
+        if mode == "semantic":
+            return [] if vector is None else self.search_semantic(vector, k=k, **where)
+
+        # As deep as each search goes, whatever k is, so a smaller k gives the start
+        # of the same list. One version of the database for both.
+        with _one_moment(self._db):
+            rankings = [self._search_lexical(query, k=MAX_K, **where)]
+            if vector is not None:
+                rankings.append([
+                    hit for hit in self.search_semantic(vector, k=MAX_K, **where)
+                    if hit.score >= MIN_SIMILARITY
+                ])
+        return _fuse(rankings, k)
+
+    def _search_lexical(
+        self, query: str, *, k: int, corpus: str | None, source_id: str | None
+    ) -> list[SearchHit]:
+        """The chunks sharing words with the question, best bm25 score first."""
         expression = fts_query(query)
         if not expression:
             return []
@@ -255,28 +368,77 @@ class Store:
             sql.append("   AND c.source_id = ?")
             params.append(source_id)
         sql.append(" ORDER BY score DESC LIMIT ?")
-        params.append(max(1, min(int(k), 50)))
+        params.append(max(1, min(int(k), MAX_K)))
 
         rows = self._db.execute("\n".join(sql), params).fetchall()
         return [self._hit(row) for row in rows]
 
+    def search_semantic(
+        self,
+        vector,
+        *,
+        k: int = 5,
+        corpus: str | None = None,
+        source_id: str | None = None,
+    ) -> list[SearchHit]:
+        """The chunks nearest in meaning, best first. ``score`` is cosine similarity.
+
+        ``vector`` is the question, from ``Embedder.encode_query``. Raises
+        VectorsUnavailable if the index has no vectors or they are out of date.
+        """
+        k = max(1, min(int(k), MAX_K))
+        where, params = ["1"], []
+        if corpus:
+            where.append("s.corpus = ?")
+            params.append(corpus)
+        if source_id:
+            where.append("c.source_id = ?")
+            params.append(source_id)
+        # One version of the database throughout, or an ingest halfway through could
+        # remove a chunk between ranking it and reading it.
+        with _one_moment(self._db):
+            index = VectorIndex.load(self._db)
+            allowed = {
+                row["chunk_id"]: row
+                for row in self._db.execute(
+                    "SELECT c.chunk_id, c.source_id, s.title AS source_title, s.corpus,"
+                    "       c.page, c.ordinal, c.char_start, c.char_end, c.text,"
+                    "       s.attribution, s.licence_note"
+                    "  FROM chunks c JOIN sources s ON s.source_id = c.source_id"
+                    " WHERE " + " AND ".join(where),
+                    params,
+                )
+            }
+        # FAISS cannot filter, so rank everything and then filter. Ranking only the
+        # best few would lose the matches of a narrow filter without saying so.
+        ranked = index.search(vector, max(1, len(index)))
+        best = [(allowed[i], score) for i, score in ranked if i in allowed][:k]
+        return [self._hit({**dict(row), "score": score}) for row, score in best]
+
     def get_chunk(self, chunk_id: str, *, neighbours: int = 0) -> list[SearchHit]:
-        """One chunk, optionally with adjacent chunks from the same source."""
-        row = self._db.execute(
-            "SELECT source_id, ordinal FROM chunks WHERE chunk_id = ?", (chunk_id,)
-        ).fetchone()
-        if row is None:
-            return []
-        span = max(0, int(neighbours))
-        rows = self._db.execute(
-            "SELECT c.chunk_id, c.source_id, s.title AS source_title, s.corpus,"
-            "       c.page, c.ordinal, c.char_start, c.char_end, c.text,"
-            "       s.attribution, s.licence_note, 0.0 AS score"
-            "  FROM chunks c JOIN sources s ON s.source_id = c.source_id"
-            " WHERE c.source_id = ? AND c.ordinal BETWEEN ? AND ?"
-            " ORDER BY c.ordinal",
-            (row["source_id"], row["ordinal"] - span, row["ordinal"] + span),
-        ).fetchall()
+        """One chunk, optionally with adjacent chunks from the same source.
+
+        ``neighbours`` is clamped to MAX_NEIGHBOURS each side, so that one call
+        cannot hand out a whole licensed document.
+        """
+        span = max(0, min(int(neighbours), MAX_NEIGHBOURS))
+        # Found by id, then read by position: an ingest in between could put another
+        # chunk in that position.
+        with _one_moment(self._db):
+            row = self._db.execute(
+                "SELECT source_id, ordinal FROM chunks WHERE chunk_id = ?", (chunk_id,)
+            ).fetchone()
+            if row is None:
+                return []
+            rows = self._db.execute(
+                "SELECT c.chunk_id, c.source_id, s.title AS source_title, s.corpus,"
+                "       c.page, c.ordinal, c.char_start, c.char_end, c.text,"
+                "       s.attribution, s.licence_note, 0.0 AS score"
+                "  FROM chunks c JOIN sources s ON s.source_id = c.source_id"
+                " WHERE c.source_id = ? AND c.ordinal BETWEEN ? AND ?"
+                " ORDER BY c.ordinal",
+                (row["source_id"], row["ordinal"] - span, row["ordinal"] + span),
+            ).fetchall()
         return [self._hit(r) for r in rows]
 
     def list_sources(self, corpus: str | None = None) -> list[dict[str, Any]]:
@@ -310,12 +472,14 @@ class Store:
         ]
 
     def stats(self) -> dict[str, int]:
+        """How many sources and chunks are indexed."""
         sources = self._db.execute("SELECT COUNT(*) AS n FROM sources").fetchone()["n"]
         chunks = self._db.execute("SELECT COUNT(*) AS n FROM chunks").fetchone()["n"]
         return {"sources": sources, "chunks": chunks}
 
     @staticmethod
-    def _hit(row: sqlite3.Row) -> SearchHit:
+    def _hit(row: sqlite3.Row | dict[str, Any]) -> SearchHit:
+        """A SearchHit from a row that has all of its columns."""
         return SearchHit(
             chunk_id=row["chunk_id"],
             source_id=row["source_id"],

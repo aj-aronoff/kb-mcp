@@ -15,7 +15,11 @@ dependencies = [
 
 [project.optional-dependencies]
 pdf = ["pypdf>=4.0"]
-dev = ["pytest>=8.0"]
+# pypdf is here too: the tests cover both PDF readers.
+# numpy and faiss are for the search-by-meaning tests, which use a fake model.
+dev = ["pytest>=8.0", "pytest-xdist>=3.6", "pypdf>=4.0", "numpy>=1.26", "faiss-cpu>=1.9"]
+# Install a CPU build of torch first, or this pulls several GB of GPU libraries.
+semantic = ["sentence-transformers>=6.0", "faiss-cpu>=1.9", "numpy>=1.26"]
 
 [project.scripts]
 kb-mcp-ingest = "kb_mcp.ingest:main"
@@ -25,3 +29,5 @@ where = ["src"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+markers = ["model: loads the real embedding model, which is slow; run with -m model"]
+addopts = "-m 'not model'"

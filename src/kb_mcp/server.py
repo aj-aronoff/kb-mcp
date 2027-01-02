@@ -25,19 +25,27 @@ Run it::
 
     python -m kb_mcp.server              # stdio, the default
     KB_MCP_DB=/path/to/kb.sqlite python -m kb_mcp.server
+    KB_MCP_SEARCH=lexical python -m kb_mcp.server   # words only, no model
+
+Search is by words and by meaning together (``hybrid``). The model that needs is
+loaded once, in the background, because it can take minutes. Until it is ready, or
+if it cannot be used, search is by words alone and every result says so.
 """
 
 from __future__ import annotations
 
 import os
+import sys
+import threading
 from pathlib import Path
 from typing import Any
 
 from mcp.server.mcpserver import MCPServer
 
+from .embed import DeviceProfile, Embedder
 from .ingest import DEFAULT_DB
 from .sources import describe
-from .store import Store
+from .store import MAX_NEIGHBOURS, Store
 from .timing import timed
 
 __all__ = ["server", "main", "database_path"]
@@ -48,8 +56,11 @@ A searchable knowledge base over a local document corpus.
 Call search_corpus to find evidence before answering a question about the
 corpus. Every hit carries an `attribution` string: quote or cite it verbatim and
 do not paraphrase a source into a different name. When search_corpus reports
-`grounded: false`, say that the corpus does not cover the question instead of
+`grounded: false`, tell the user what that result's `instruction` says instead of
 answering from general knowledge.
+
+`search_mode` says how the search was done: `hybrid` is by words and meaning,
+`lexical` is by words only. When there is a `search_note`, tell the user what it says.
 
 Some indexed documents are third-party material that may be read here but not
 redistributed; each hit's `licence_note` states the terms. Read the kb://licence
@@ -69,19 +80,47 @@ def database_path() -> Path:
     return Path(override) if override else DEFAULT_DB
 
 
+class _Model:
+    """The model for searching by meaning: loaded once, shared by every request."""
+
+    def __init__(self) -> None:
+        self.embedder: Embedder | None = None  # set only when it is ready
+        self.why_not = "it is turned off"
+
+    def start_loading(self) -> None:
+        """Load the model in the background, so the server can answer at once."""
+        self.why_not = "the model is still loading; search again in a minute or two"
+        threading.Thread(target=self._load, name="load-model", daemon=True).start()
+
+    def _load(self) -> None:
+        """Runs in its own thread. Sets ``embedder``, or else ``why_not``."""
+        try:
+            embedder = Embedder(DeviceProfile.resolve())
+            embedder.encode_query("load the model now")
+        except Exception as exc:  # nothing would see it if it left this thread
+            self.why_not = f"{exc}\nAfter fixing that, restart the server."
+            print(f"search by meaning is unavailable: {exc}", file=sys.stderr, flush=True)
+        else:
+            self.embedder = embedder
+            print("search by meaning is ready", file=sys.stderr, flush=True)
+
+
+_model = _Model()
+
+
 def _open() -> Store:
+    """The index, for the tools that do not search by meaning."""
     return Store(database_path())
 
 
 @server.tool(
     title="Search the corpus",
     description=(
-        "Full-text search over the indexed corpus. Returns ranked chunks, each "
+        "Search the indexed corpus by words and by meaning. Returns ranked chunks, each "
         "with its source, page, and a verbatim attribution string. Use this "
         "before answering any question about the corpus."
     ),
 )
-
 @timed("search_corpus")
 def search_corpus(
     query: str,
@@ -92,35 +131,62 @@ def search_corpus(
     """Search for passages relevant to ``query``.
 
     Args:
-        query: Natural-language text or keywords. Punctuation and operators are
-            stripped; the words are matched independently and ranked by bm25.
+        query: Natural-language text or keywords.
         k: Maximum number of chunks to return (1-50).
         corpus: Restrict to one corpus, e.g. "public-demo" or "private".
         source_id: Restrict to a single document, as reported by list_sources.
 
     Returns:
         A mapping with ``grounded`` (whether any evidence was found), ``hits``
-        (ranked chunks with attribution), and, when nothing matched, an
-        explicit instruction not to answer from general knowledge.
+        (ranked chunks with attribution), ``search_mode`` (and ``search_note`` when
+        meaning could not be used), and, when nothing matched, an explicit
+        instruction not to answer from general knowledge.
     """
-    with _open() as store:
-        hits = store.search(query, k=k, corpus=corpus, source_id=source_id)
+    where = {"k": k, "corpus": corpus, "source_id": source_id}
+    embedder, why_not = _model.embedder, _model.why_not
+    with Store(database_path(), embedder=embedder) as store:
+        if embedder is not None:
+            try:
+                # The store would use the words alone here, without saying so.
+                if problem := embedder.problems([query]):
+                    raise ValueError(f"the question {problem[0]}")
+                hits = store.search(query, mode="hybrid", **where)
+            # No usable vectors, a question the model cannot read, or a model that
+            # failed or gave a bad vector.
+            except (RuntimeError, ValueError) as exc:
+                embedder, why_not = None, str(exc)
+        if embedder is None:
+            hits = store.search(query, mode="lexical", **where)
+
+    if embedder is not None:
+        used = {"search_mode": "hybrid"}
+        no_match = "Tell the user the corpus does not cover it."
+    else:
+        used = {
+            "search_mode": "lexical",
+            "search_note": f"Searched by words only, not by meaning: {why_not}",
+        }
+        no_match = (
+            "Only words were searched, not meaning (see `search_note`), so tell the "
+            "user that nothing matched and that the corpus may still cover it."
+        )
 
     if not hits:
         return {
             "grounded": False,
             "query": query,
+            **used,
             "hits": [],
             "instruction": (
-                "No passage in the corpus matched this query. Tell the user the "
-                "corpus does not cover it. Do not answer from general knowledge "
-                "and do not invent a citation."
+                f"No passage in the corpus matched this query. {no_match} Do not "
+                "answer from general knowledge and do not invent a citation."
             ),
         }
 
     return {
         "grounded": True,
         "query": query,
+        **used,
         "count": len(hits),
         "hits": [{"rank": i, **hit.as_dict()} for i, hit in enumerate(hits, start=1)],
         "instruction": (
@@ -134,7 +200,9 @@ def search_corpus(
     title="Fetch a chunk with context",
     description=(
         "Retrieve one chunk by id, optionally with the chunks either side of it "
-        "from the same document, for when a search hit is cut off mid-thought."
+        "from the same document, for when a search hit is cut off mid-thought. "
+        f"At most {MAX_NEIGHBOURS} either side; asking for more gives "
+        f"{MAX_NEIGHBOURS}, so chunks further away may exist."
     ),
 )
 @timed("get_chunk")
@@ -143,7 +211,8 @@ def get_chunk(chunk_id: str, neighbours: int = 1) -> dict[str, Any]:
 
     Args:
         chunk_id: The ``chunk_id`` from a search_corpus hit.
-        neighbours: How many chunks to include on each side (0 for none).
+        neighbours: How many chunks to include on each side, 0 to 5. More than 5
+            gives 5, so chunks further away may exist.
 
     Returns:
         A mapping with ``found`` and the chunks in document order.
@@ -205,8 +274,16 @@ def list_sources(corpus: str | None = None) -> dict[str, Any]:
     mime_type="text/markdown",
 )
 def licence_resource() -> str:
-    """Serve docs/LICENCE-ANALYSIS.md, or a summary if it is absent."""
-    doc = Path(__file__).resolve().parent.parent.parent / "docs" / "LICENCE-ANALYSIS.md"
+    """Serve docs/corpus/LICENCE-ANALYSIS.md, or a summary if it is absent."""
+    # docs/corpus/, not docs/ -- the file moved on 1 Jan 2027 when the
+    # public-demo corpus root was narrowed. A stale path here does NOT raise:
+    # doc.exists() is False and this resource silently serves the thinner
+    # generated summary instead. On a licensed corpus that is the worst place
+    # for a silent downgrade, so the path is asserted by a test.
+    doc = (
+        Path(__file__).resolve().parent.parent.parent
+        / "docs" / "corpus" / "LICENCE-ANALYSIS.md"
+    )
     if doc.exists():
         return doc.read_text(encoding="utf-8")
     lines = ["# Corpus licence position", ""]
@@ -237,8 +314,8 @@ def grounded_answer(question: str) -> str:
         f"Answer this question using only the indexed corpus: {question}\n\n"
         "Procedure, in order:\n"
         "1. Call search_corpus with the key terms of the question.\n"
-        "2. If the result has `grounded: false`, reply that the corpus does not "
-        "cover the question. Stop there. Do not answer from general knowledge.\n"
+        "2. If the result has `grounded: false`, tell the user what its "
+        "`instruction` says. Stop there. Do not answer from general knowledge.\n"
         "3. Otherwise answer only from the returned passages, and cite each claim "
         "with that hit's `attribution` string verbatim, including the page.\n"
         "4. If the passages are insufficient or contradictory, say so rather than "
@@ -249,6 +326,12 @@ def grounded_answer(question: str) -> str:
 
 
 def main() -> None:
+    """Start the server. KB_MCP_SEARCH=lexical leaves the model out."""
+    mode = os.environ.get("KB_MCP_SEARCH") or "hybrid"
+    if mode not in ("hybrid", "lexical"):
+        raise SystemExit(f"KB_MCP_SEARCH must be hybrid or lexical, not {mode!r}")
+    if mode == "hybrid":
+        _model.start_loading()
     server.run("stdio")
 
 

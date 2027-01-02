@@ -1,0 +1,80 @@
+{
+  "_about": [
+    "Fixed query set for retrieval comparison. Written 1 Jan 2027, BEFORE any semantic code existed,",
+    "so the lexical baseline cannot have been tuned against it.",
+    "",
+    "Rules used when writing these, which matter for reading the results:",
+    "  1. Phrased the way a user would ask, NOT copied from document headings. Copying headings",
+    "     would hand the win to bm25 and make the comparison meaningless.",
+    "  2. 'expected' is a LIST. Two of the corpus documents cover overlapping ground (both are about",
+    "     visual supports), so forcing a single label would score a correct answer as wrong.",
+    "  3. No passage text appears here or in any output - licence rule. Source ids only.",
+    "",
+    "A query that NO mode answers is a bad query, not a finding. Mark it skip:true and say why",
+    "rather than deleting it, so the set stays comparable across runs."
+  ],
+  "k": 5,
+  "queries": [
+    { "id": "chunk-or-and",
+      "q": "why does the retriever use OR instead of AND between search terms",
+      "expected": ["public-demo:CHUNKING.md"] },
+
+    { "id": "chunk-size",
+      "q": "how big is a chunk supposed to be and what happens when one comes out too small",
+      "expected": ["public-demo:CHUNKING.md"] },
+
+    { "id": "chunk-determinism",
+      "q": "what makes re-running the ingestion produce the same identifiers as last time",
+      "expected": ["public-demo:CHUNKING.md"] },
+
+    { "id": "licence-free-redistribution",
+      "q": "which of these documents may be passed on to other people at no cost",
+      "expected": ["public-demo:LICENCE-ANALYSIS.md"] },
+
+    { "id": "licence-withdrawn",
+      "q": "why was the 2009 standards report left out of the corpus",
+      "expected": ["public-demo:LICENCE-ANALYSIS.md"] },
+
+    { "id": "licence-images",
+      "q": "who holds the rights to the photographs inside the toolkit",
+      "expected": ["public-demo:LICENCE-ANALYSIS.md"] },
+
+    { "id": "licence-as-is",
+      "q": "what is actually permitted when something may only be shared unchanged",
+      "expected": ["public-demo:LICENCE-ANALYSIS.md"] },
+
+    { "id": "reg-claude-code",
+      "q": "how do I point Claude Code at this server",
+      "expected": ["public-demo:MCP-REGISTRATION.md"] },
+
+    { "id": "reg-no-client",
+      "q": "can I check the server works without attaching a client to it",
+      "expected": ["public-demo:MCP-REGISTRATION.md"] },
+
+    { "id": "reg-interpreter",
+      "q": "which python should it run under",
+      "expected": ["public-demo:MCP-REGISTRATION.md"] },
+
+    { "id": "vs-transitions",
+      "q": "how can pictures help a child who struggles moving from one activity to the next",
+      "expected": ["licensed:visual-supports-vkc-2025.pdf",
+                   "licensed:visual-supports-tool-kit-2011.pdf"] },
+
+    { "id": "vs-home-examples",
+      "q": "examples of visual supports a family could use at home",
+      "expected": ["licensed:visual-supports-vkc-2025.pdf",
+                   "licensed:visual-supports-tool-kit-2011.pdf"] },
+
+    { "id": "nsp-established",
+      "q": "which autism interventions does the evidence review treat as established",
+      "expected": ["fetched:nsp2-findings-and-conclusions-2015.pdf"] },
+
+    { "id": "nsp-scope",
+      "q": "how many studies were reviewed and which age groups did they cover",
+      "expected": ["fetched:nsp2-findings-and-conclusions-2015.pdf"] },
+
+    { "id": "nsp-emerging",
+      "q": "what does it mean for a treatment to be called emerging rather than established",
+      "expected": ["fetched:nsp2-findings-and-conclusions-2015.pdf"] }
+  ]
+}

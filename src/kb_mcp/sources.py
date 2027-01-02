@@ -20,7 +20,7 @@ Two corpora, deliberately separated, because they have different licences:
 ``private``
     Third-party material that is licensed for local use but **not** for
     re-hosting. The directory is gitignored and will simply be absent for
-    anyone who clones. See ``docs/LICENCE-ANALYSIS.md``.
+    anyone who clones. See ``docs/corpus/LICENCE-ANALYSIS.md``.
 
 Attribution and licence text live here, in configuration, and are copied into
 the database at ingest time. The server then returns them verbatim with every
@@ -82,7 +82,7 @@ _VKC_2025_PERMISSION = (
     "sweep found no reproduction prohibition and no third-party image credit. "
     "NOTE: the permission is conditioned on ORIGINAL FORM, so the PDF ships "
     "unaltered and no extracted text, chunk or index derived from it is ever "
-    "committed. See docs/LICENCE-ANALYSIS.md."
+    "committed. See docs/corpus/LICENCE-ANALYSIS.md."
 )
 
 _TRIAD_2011_PERMISSION = (
@@ -108,13 +108,20 @@ _NSP2_FETCHED = (
     "exactly why it is fetched rather than committed -- this project reproduces "
     "nothing, and each user's copy comes from the rights holder. Indexed locally "
     "only; never committed as PDF, text, chunks or embeddings. "
-    "See docs/LICENCE-ANALYSIS.md."
+    "See docs/corpus/LICENCE-ANALYSIS.md."
 )
 
 CORPORA: dict[str, CorpusSpec] = {
     "public-demo": CorpusSpec(
         name="public-demo",
-        directory="docs",
+        # docs/corpus/, NOT docs/. Changed 1 Jan 2027: rooted at docs/ this
+        # corpus swallowed the project's own working notes -- design docs,
+        # improvement logs, retrieval results -- turning a benchmark into one
+        # that grades itself on its own notes. The boundary is structural on
+        # purpose: keep working documents in docs/ and corpus documents here,
+        # so a new note cannot leak in by being forgotten about.
+        # See CLAUDE.md section 1.
+        directory="docs/corpus",
         description=(
             "This project's own documentation, written by the repository's "
             "author. It is the corpus the server ships with, so a fresh clone "
@@ -161,7 +168,7 @@ CORPORA: dict[str, CorpusSpec] = {
         default_attribution="Third-party publication; see licence note.",
         default_licence_note=(
             "Third-party copyright, distributed under an explicit written "
-            "permission quoted in docs/LICENCE-ANALYSIS.md."
+            "permission quoted in docs/corpus/LICENCE-ANALYSIS.md."
         ),
         sources=(
             SourceSpec(
@@ -238,7 +245,7 @@ CORPORA: dict[str, CorpusSpec] = {
             "Every document this project itself indexes carries either an "
             "explicit written permission (corpus 'licensed') or is fetched from "
             "its publisher (corpus 'fetched'); nothing is indexed on the strength "
-            "of merely having a copy. See docs/LICENCE-ANALYSIS.md."
+            "of merely having a copy. See docs/corpus/LICENCE-ANALYSIS.md."
         ),
         distributable=False,
         default_attribution="Third-party publication; see licence note.",

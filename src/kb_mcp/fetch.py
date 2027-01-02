@@ -25,7 +25,7 @@ It does not defeat an access control. If a URL is behind a login, a form, or a
 bot challenge, the fetch fails and says so. A gate is an answer. Two of the
 documents considered for this corpus are gated that way and are therefore either
 committed under an explicit written permission or left out entirely --- see
-``docs/LICENCE-ANALYSIS.md``.
+``docs/corpus/LICENCE-ANALYSIS.md``.
 
 Integrity
 ---------
@@ -112,7 +112,7 @@ class FetchSpec:
             raise FetchError(
                 f"{self.filename}: expected {self.size} bytes, got {actual_size}. "
                 "The publisher's file has changed; refusing to index it. Check "
-                "docs/LICENCE-ANALYSIS.md and update the pin deliberately."
+                "docs/corpus/LICENCE-ANALYSIS.md and update the pin deliberately."
             )
         digest = hashlib.sha256()
         with path.open("rb") as handle:
@@ -208,7 +208,7 @@ def fetch_source(spec: FetchSpec, dest_dir: Path, *, force: bool = False) -> Pat
                             f"{declared_size:,} bytes but {spec.size:,} is pinned. "
                             "Refusing before a byte is read. The publisher's file "
                             "has changed; update the pin deliberately after "
-                            "re-reading docs/LICENCE-ANALYSIS.md."
+                            "re-reading docs/corpus/LICENCE-ANALYSIS.md."
                         )
 
                 with tempfile.NamedTemporaryFile(
