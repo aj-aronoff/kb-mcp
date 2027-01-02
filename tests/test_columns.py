@@ -263,19 +263,23 @@ def test_trouble_with_pictures_is_reported_and_keeps_the_text(pdf, monkeypatch, 
     assert "doc.pdf" in capsys.readouterr().err
 
 
-def test_parts_that_contain_each_other_do_not_run_for_ever(monkeypatch, tmp_path):
-    loop = {"/S": "/Div"}
-    loop["/K"] = [loop, loop]
+def test_parts_that_contain_each_other_are_read_once(monkeypatch, tmp_path):
+    """Otherwise a small hostile PDF could fill the computer's memory."""
+    reads = []
 
-    class Root(dict):
+    class Reference:
+        idnum, generation = 7, 0
+
         def get_object(self):
-            return self
+            reads.append(1)
+            assert len(reads) < 5, "read again and again"
+            return [self] * 1000
 
-    root = Root({"/K": loop, "/RoleMap": Root()})
+    root = {"/K": Reference()}
     reader = SimpleNamespace(trailer={"/Root": {"/StructTreeRoot": root}}, pages=[])
     monkeypatch.setitem(sys.modules, "pypdf", SimpleNamespace(PdfReader=lambda _: reader))
-    monkeypatch.setattr(pictures, "_MOST_PARTS", 1000)
     assert pictures.picture_descriptions(tmp_path) == []
+    assert len(reads) == 1
 
 
 @poppler
