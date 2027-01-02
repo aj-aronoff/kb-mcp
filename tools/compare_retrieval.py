@@ -141,7 +141,9 @@ def load_fixture(path: Path) -> dict[str, Any]:
             raise FixtureError(f"{where}: 'id' must be a non-empty string")
         # A query with nothing to search for returns nothing, and would be
         # scored as a retrieval miss.
-        if not isinstance(item["q"], str) or not fts_query(item["q"]):
+        if not isinstance(item["q"], str) or not fts_query(
+            item["q"], skip_common=True
+        ):
             raise FixtureError(f"{where}: 'q' must be text with a searchable word, "
                                f"got {item['q']!r}")
         if item["id"] in seen:

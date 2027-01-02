@@ -64,10 +64,39 @@ class TestFtsQuery:
     def test_empty_input_gives_empty_expression(self, raw):
         assert fts_query(raw) == ""
 
+    @pytest.mark.parametrize("raw,expected", [
+        ("How do I fix the Queue?", '"fix" OR "Queue"'),
+        ("why don't they work", '"work"'),
+        ("why don\u2019t they work", '"work"'),
+        ("theory of others", '"theory" OR "others"'),  # whole words only
+        ("what is it", ""),
+        ("THE", ""),
+        ("WHAT IS THE PLAN", '"PLAN"'),
+        ("What is the WHO?", '"WHO"'),
+        ("What am I to do", ""),
+    ])
+    def test_common_words_can_be_left_out(self, raw, expected):
+        assert fts_query(raw, skip_common=True) == expected
+
 
 def test_empty_query_returns_nothing_rather_than_everything(store):
     assert store.search("") == []
     assert store.search("!!!") == []
+
+
+def test_a_common_word_is_not_a_match(store):
+    """The documents contain "and" and "on". Neither says anything about the sea."""
+    assert store.search("and on") == []
+    assert store.search("how does a poem on the sea and sky go") == []
+    assert [hit.source_id for hit in store.search("what is on a queue")] == ["demo:a.md"]
+
+
+def test_common_words_still_count_towards_the_order(store):
+    """Each document has one of the two words. Only Doc A has "on"."""
+    both = {hit.source_id: hit.score for hit in store.search("visual queue")}
+    with_on = {hit.source_id: hit.score for hit in store.search("visual queue on")}
+    assert with_on["demo:a.md"] > both["demo:a.md"]
+    assert with_on["priv:b.pdf"] == both["priv:b.pdf"]
 
 
 def test_search_finds_the_right_document(store):

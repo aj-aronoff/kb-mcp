@@ -47,7 +47,8 @@ Query handling
 --------------
 FTS5's MATCH grammar will raise on unbalanced quotes, bare operators and
 punctuation. User text is therefore tokenised to word characters, each token
-quoted, and the tokens combined with ``OR``. OR rather than AND is a deliberate
+quoted, and the tokens combined with ``OR``. A chunk must also share a
+word that is not very common, or "the" would be enough to match almost any chunk. OR rather than AND is a deliberate
 recall choice for a small corpus: bm25 already pushes documents matching more of
 the query to the top, so AND would mostly just discard usable answers. See
 ``docs/corpus/CHUNKING.md``.
@@ -68,6 +69,26 @@ from .vectors import VectorIndex, _one_moment
 __all__ = ["Store", "SearchHit", "fts_query"]
 
 _TOKEN = re.compile(r"\w+", re.UNICODE)
+
+# Words too common to be evidence of anything. A chunk sharing only these with the
+# question is not a match; they still count towards the order of chunks that are.
+# This is the Snowball project's English list, not one fitted to this corpus.
+_COMMON = frozenset("""
+    i me my myself we our ours ourselves you your yours yourself yourselves
+    he him his himself she her hers herself it its itself
+    they them their theirs themselves
+    what which who whom this that these those
+    am is are was were be been being have has had having do does did doing
+    would should could ought cannot
+    a an the and but if or because as until while
+    of at by for with about against between into through during before after
+    above below to from up down in out on off over under
+    again further then once here there when where why how
+    all any both each few more most other some such no nor not only own same
+    so than too very
+    m re ve ll d s t isn aren wasn weren hasn haven hadn doesn don didn
+    wouldn shan shouldn can couldn mustn let
+""".split())  # The last two lines are "don't", "I'm" and so on, as _TOKEN splits them.
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS sources (
@@ -161,13 +182,23 @@ class SearchHit:
         }
 
 
-def fts_query(raw: str) -> str:
+def fts_query(raw: str, *, skip_common: bool = False) -> str:
     """Turn arbitrary user text into a safe FTS5 MATCH expression.
 
     Returns an empty string when the input contains no usable tokens, which the
     caller must treat as "no results" rather than as a query for everything.
+    ``skip_common`` leaves out very common words such as "the", but keeps one that
+    stands out in capitals, as in "What is the WHO?".
     """
-    tokens = _TOKEN.findall(raw or "")
+    raw = raw or ""
+    tokens = _TOKEN.findall(raw)
+    if skip_common:
+        shouting = raw.isupper()  # then capitals say nothing
+        tokens = [
+            token for token in tokens
+            if token.lower() not in _COMMON
+            or (token.isupper() and len(token) > 1 and not shouting)
+        ]
     return " OR ".join(f'"{token}"' for token in tokens)
 
 
@@ -345,9 +376,13 @@ class Store:
     def _search_lexical(
         self, query: str, *, k: int, corpus: str | None, source_id: str | None
     ) -> list[SearchHit]:
-        """The chunks sharing words with the question, best bm25 score first."""
-        expression = fts_query(query)
-        if not expression:
+        """The chunks sharing words with the question, best bm25 score first.
+
+        Every word counts towards the order, but a chunk must share at least one that
+        is not very common.
+        """
+        telling = fts_query(query, skip_common=True)
+        if not telling:
             return []
 
         sql = [
@@ -359,8 +394,9 @@ class Store:
             "  JOIN chunks  c ON c.id = chunks_fts.rowid",
             "  JOIN sources s ON s.source_id = c.source_id",
             " WHERE chunks_fts MATCH ?",
+            "   AND c.id IN (SELECT rowid FROM chunks_fts WHERE chunks_fts MATCH ?)",
         ]
-        params: list[Any] = [expression]
+        params: list[Any] = [fts_query(query), telling]
         if corpus:
             sql.append("   AND s.corpus = ?")
             params.append(corpus)
