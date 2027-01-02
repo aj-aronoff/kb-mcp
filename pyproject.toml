@@ -16,8 +16,8 @@ dependencies = [
 [project.optional-dependencies]
 pdf = ["pypdf>=4.0"]
 # pypdf is here too: the tests cover both PDF readers.
-# numpy is for the embedding tests, which use a fake model.
-dev = ["pytest>=8.0", "pytest-xdist>=3.6", "pypdf>=4.0", "numpy>=1.26"]
+# numpy and faiss are for the search-by-meaning tests, which use a fake model.
+dev = ["pytest>=8.0", "pytest-xdist>=3.6", "pypdf>=4.0", "numpy>=1.26", "faiss-cpu>=1.9"]
 # Install a CPU build of torch first, or this pulls several GB of GPU libraries.
 semantic = ["sentence-transformers>=6.0", "faiss-cpu>=1.9", "numpy>=1.26"]
 
