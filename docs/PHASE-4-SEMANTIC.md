@@ -372,9 +372,10 @@ real but out of scope go to `docs/CODE-IMPROVEMENTS.md` rather than being fixed 
   `KB_MCP_SEARCH=lexical` turns it off. Chunks below 0.30 similarity are ignored. Full suite 498 passed, and a
   real-server test. Loading takes 2 to 4 minutes here, mostly reading packages from the Windows drive.
 
-- [ ] **9. Device parity check — written, marked `BLOCKED`.** Asserts **identical retrieved ids in
-  identical order**, never float equality (fp16 differs by design). Blocked by choice: running it
-  needs `torch` reinstalled from the CUDA index.
+- [x] **9. Device parity check.** `tests/test_gpu_parity.py`, skipped only where torch is CPU-only.
+  **Done 1 Jan 2027:** 32 passed on an RTX 4070. Hybrid is identical on both devices. Semantic may swap chunks
+  whose scores are within 0.001 of each other, which happened once. About 34 times faster than the CPU on mains
+  power; loading still dominates. Figures in `RETRIEVAL-COMPARISON.md`.
 
 - [x] **10. DONE (folded into step 1) — the one-sided minimum in `chunking.py`.** Not a merge: a
   mirror would hit the same `target` cap, but only *sometimes* (803 vs 800 refused with 5-character

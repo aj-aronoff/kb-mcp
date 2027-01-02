@@ -544,14 +544,14 @@ step 1.</strong></div>
 
 <div class="step" data-step="s9"><div class="sh">
   <input type="checkbox" data-k="s9__done"><div class="n">9</div>
-  <div class="t">Device parity check &mdash; written, marked <code>BLOCKED</code></div></div>
+  <div class="t">Device parity check</div></div>
   <p>Asserts <strong>identical retrieved ids in identical order</strong> across CPU and GPU.
   <strong>Not float equality</strong> &mdash; fp16 differs by design. A ranking difference means
   fp16 is costing recall and the GPU path needs fp32.</p>
-  <p class="v"><b>Blocked by choice:</b> running it needs <code>torch</code> reinstalled from the
-  CUDA index. A.J. chose not to spend a work day on a multi-GB install, so the test is written and
-  marked, not run.</p>
   <p class="v"><b>Verify:</b> when unblocked: same ids, same order, both devices, plus both wall-clock numbers.</p>
+  <p class="v"><b>Done 1 Jan 2027:</b> 32 tests passed on an RTX 4070. Hybrid is identical on both devices.
+  Semantic swapped one pair of near-ties, 0.00005 apart. About 34 times faster than the CPU on mains power;
+  loading still dominates.</p>
   <p class="v" style="border-left-color:#b45309"><b>Then:</b> <code>/code-review</code> &mdash;
   <strong>enforced by the gate</strong>, not optional.</p>
   <div class="radios">

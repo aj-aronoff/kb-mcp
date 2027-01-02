@@ -209,6 +209,28 @@ current code needs new questions written without looking at their scores.
 Lexical returned something for **all 15** off-topic questions, because words are joined with `OR` (item 72 in
 `CODE-IMPROVEMENTS.md`). So `hybrid` still seldom says "not covered" for a full sentence.
 
+## CPU against GPU, 1 Jan 2027
+
+Laptop RTX 4070 (8 GB), torch 2.16.0+cu132, half precision, batch 128; CPU with 4 threads, batch 32. Same 553
+chunks, on copies of the index. Medians, with the range in brackets. Loading is not included.
+
+| making vectors | CPU | GPU | GPU is |
+|---|---|---|---|
+| 553 chunks, **mains power** | 8.6 s, 64 chunks/s (59 to 69) | 0.25 s, 2,207 chunks/s (845 to 2,300) | about 34 times faster |
+| 5,530 chunks (the same ones, ten times), mains | not measured | 2.2 s, 2,520 chunks/s (2,416 to 2,635) | |
+| 553 chunks, **on battery** | 10.0 s, 55 chunks/s | 0.9 to 1.7 s, 321 to 624 chunks/s | 6 to 11 times faster |
+| one question, on battery | 26 ms | 7 ms | about 4 times faster |
+
+- **Battery power makes the GPU several times slower**, and its timings erratic. Measure on mains.
+- **Loading the packages and model took 50 to 120 s either way**, far longer than making 553 vectors. At this size
+  the GPU saves about 8 s of a run that takes one to two minutes. It matters for many thousands of chunks.
+- Peak GPU memory 334 MiB at batch 128.
+
+**Same results?** `tests/test_gpu_parity.py`, 32 passed. Hybrid, which the server uses: the same five chunks in the
+same order for all 15 questions. Semantic: one difference, the top two chunks of `nsp-scope` swapped. They score
+0.573834 and 0.573786, and half precision moves scores by up to 0.00035. Full precision on the GPU gave the CPU's
+order every time.
+
 ---
 
 Reproduce with:
